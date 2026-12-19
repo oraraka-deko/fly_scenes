@@ -31,7 +31,10 @@ void main() {
     expect(node.getComponent<physics.RigidBody>(), isNull);
     expect(node.getComponents<physics.Collider>(), isEmpty);
 
-    component.setPhysicsActive(true);
+    for (final managedComponent
+        in node.getComponents<RigidBodyComponent>().toList()) {
+      managedComponent.setPhysicsActive(true);
+    }
     expect(
       node.getComponent<physics.RigidBody>()?.type,
       physics.BodyType.dynamic_,
@@ -48,7 +51,10 @@ void main() {
       vm.Vector3(1, 2, 3),
     );
 
-    component.setPhysicsActive(false);
+    for (final managedComponent
+        in node.getComponents<RigidBodyComponent>().toList()) {
+      managedComponent.setPhysicsActive(false);
+    }
     expect(node.getComponent<physics.RigidBody>(), isNull);
     expect(node.getComponents<physics.Collider>(), isEmpty);
 

@@ -65,6 +65,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
   physics.PhysicsWorld? _physicsWorld;
   physics.RigidBody? _groundBody;
   physics.Collider? _groundCollider;
+  final Map<RigidBodyComponent, Node> _rigidBodyPreviews = {};
 
   Node? _animationHost;
   InputHost? _inputHost;
@@ -101,6 +102,10 @@ class _CharacterScreenState extends State<CharacterScreen> {
     _testRunning = false;
     _setCharacterControllersRuntimeActive(false);
     _stopPhysicsSimulation();
+    for (final preview in _rigidBodyPreviews.values.toList()) {
+      preview.parent?.remove(preview);
+    }
+    _rigidBodyPreviews.clear();
     _selection.dispose();
     _editor?.dispose();
     _playback.dispose();
@@ -449,6 +454,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
           _scene,
           camera: _camera,
           onTick: (_, _) {
+            _updateRigidBodyPreviews();
             _repaintTick.value++;
           },
         ),
@@ -461,7 +467,9 @@ class _CharacterScreenState extends State<CharacterScreen> {
     final ground = _ground;
     if (ground != null) roots.add(ground);
     for (final child in _scene.root.children) {
-      if (identical(child, _cameraNode) || identical(child, ground)) {
+      if (identical(child, _cameraNode) ||
+          identical(child, ground) ||
+          _rigidBodyPreviews.containsValue(child)) {
         continue;
       }
       roots.add(child);
@@ -492,6 +500,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
   void _onManagedNodeChanged() {
     _setCharacterControllersRuntimeActive(_testRunning);
     _setRigidBodyComponentsPhysicsActive(_testRunning);
+    _syncRigidBodyPreviews();
     _syncAnimations();
     if (mounted) setState(() {});
   }
@@ -597,10 +606,11 @@ class _CharacterScreenState extends State<CharacterScreen> {
 
   void _setRigidBodyComponentsPhysicsActive(bool active) {
     void visit(Node node) {
-      for (final component in node.getComponents<RigidBodyComponent>()) {
+      for (final component
+          in node.getComponents<RigidBodyComponent>().toList()) {
         component.setPhysicsActive(active);
       }
-      for (final child in node.children) {
+      for (final child in node.children.toList()) {
         visit(child);
       }
     }
@@ -608,13 +618,79 @@ class _CharacterScreenState extends State<CharacterScreen> {
     visit(_scene.root);
   }
 
+  void _syncRigidBodyPreviews() {
+    final visibleComponents = <RigidBodyComponent>{};
+    void visit(Node node) {
+      for (final component
+          in node.getComponents<RigidBodyComponent>().toList()) {
+        if (component.previewCollider) visibleComponents.add(component);
+      }
+      for (final child in node.children.toList()) {
+        visit(child);
+      }
+    }
+
+    visit(_scene.root);
+    for (final entry in _rigidBodyPreviews.entries.toList()) {
+      if (visibleComponents.contains(entry.key)) continue;
+      entry.value.parent?.remove(entry.value);
+      _rigidBodyPreviews.remove(entry.key);
+    }
+    for (final component in visibleComponents) {
+      final preview = _rigidBodyPreviews.putIfAbsent(
+        component,
+        () => _createRigidBodyPreview(component),
+      );
+      if (preview.parent == null) _scene.root.add(preview);
+      _updateRigidBodyPreviewTransform(component, preview);
+    }
+  }
+
+  void _updateRigidBodyPreviews() {
+    for (final entry in _rigidBodyPreviews.entries.toList()) {
+      _updateRigidBodyPreviewTransform(entry.key, entry.value);
+    }
+  }
+
+  Node _createRigidBodyPreview(RigidBodyComponent component) {
+    final material = UnlitMaterial()
+      ..alphaMode = AlphaMode.blend
+      ..displayReferred = true
+      ..depthLayer = 1
+      ..baseColorFactor = vm.Vector4(0.1, 0.65, 1, 0.5);
+    return Node(
+      name: '${component.node.name} Collider Preview',
+      mesh: Mesh(CuboidGeometry(vm.Vector3.all(1)), material),
+    )..raycastable = false;
+  }
+
+  void _updateRigidBodyPreviewTransform(
+    RigidBodyComponent component,
+    Node preview,
+  ) {
+    final ownerTransform = component.node.globalTransform;
+    final bodyPose = vm.Matrix4.compose(
+      ownerTransform.getTranslation(),
+      vm.Quaternion.fromRotation(ownerTransform.getRotation()),
+      vm.Vector3.all(1),
+    );
+    final halfExtents = component.halfExtents;
+    preview.globalTransform = bodyPose
+      ..multiply(vm.Matrix4.translation(component.colliderCenter))
+      ..multiply(
+        vm.Matrix4.diagonal3(
+          vm.Vector3(halfExtents.x * 2, halfExtents.y * 2, halfExtents.z * 2),
+        ),
+      );
+  }
+
   void _setCharacterControllersRuntimeActive(bool active) {
     void visit(Node node) {
       for (final component
-          in node.getComponents<CharacterControllerComponent>()) {
+          in node.getComponents<CharacterControllerComponent>().toList()) {
         component.setRuntimeActive(active);
       }
-      for (final child in node.children) {
+      for (final child in node.children.toList()) {
         visit(child);
       }
     }
@@ -871,6 +947,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
     _selection.discardSubtree(node);
     _forget(node);
     node.parent?.remove(node);
+    _syncRigidBodyPreviews();
   }
 
   void _forget(Node node) {

@@ -29,6 +29,7 @@ class RigidBodyComponent extends Component {
 
   physics.BodyType _bodyType = physics.BodyType.dynamic_;
   bool _useGravity = true;
+  bool previewCollider = false;
   vm.Vector3 _halfExtents;
   final vm.Vector3 _colliderCenter;
   physics.RigidBody? _body;
@@ -71,7 +72,8 @@ class RigidBodyComponent extends Component {
           colliderCenter: colliderCenter,
         )
         ..bodyType = bodyType
-        ..useGravity = useGravity;
+        ..useGravity = useGravity
+        ..previewCollider = previewCollider;
 
   void setPhysicsActive(bool active) {
     if (_physicsActive == active) return;

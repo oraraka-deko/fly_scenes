@@ -46,7 +46,7 @@ class TransformPanel extends StatelessWidget {
           child: Column(
             children: [
               const TabBar(
-                labelStyle: TextStyle(fontSize: 12),
+                labelStyle: TextStyle(fontSize: 11),
                 tabs: [
                   Tab(text: 'Transform'),
                   Tab(text: 'Components'),
@@ -172,16 +172,24 @@ class _ComponentsContents extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          key: const ValueKey('components-add'),
-          onPressed: nodeModel == null
-              ? null
-              : () => _openComponentPicker(context, nodeModel),
-          icon: const Icon(Icons.add, size: 18),
-          label: const Text('Add Component'),
+        const SizedBox(height: 4),
+        SizedBox(
+          height: 32,
+          child: FilledButton.tonalIcon(
+            key: const ValueKey('components-add'),
+            onPressed: nodeModel == null
+                ? null
+                : () => _openComponentPicker(context, nodeModel),
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: const Size(0, 32),
+              visualDensity: VisualDensity.compact,
+            ),
+            icon: const Icon(Icons.add, size: 16),
+            label: const Text('Add Component', style: TextStyle(fontSize: 11)),
+          ),
         ),
-        const Divider(height: 16),
+        const Divider(height: 10),
         if (nodeModel == null)
           const Expanded(
             child: Center(
@@ -225,7 +233,7 @@ class _ComponentsContents extends StatelessWidget {
   }
 }
 
-class _ComponentCard extends StatelessWidget {
+class _ComponentCard extends StatefulWidget {
   const _ComponentCard({
     super.key,
     required this.model,
@@ -238,45 +246,126 @@ class _ComponentCard extends StatelessWidget {
   final int index;
 
   @override
+  State<_ComponentCard> createState() => _ComponentCardState();
+}
+
+class _ComponentCardState extends State<_ComponentCard> {
+  bool _expanded = false;
+
+  @override
   Widget build(BuildContext context) {
-    final controller = component;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 6),
-      child: Column(
-        children: [
-          ListTile(
-            dense: true,
-            contentPadding: const EdgeInsets.only(left: 8, right: 2),
-            leading: const Icon(Icons.extension, size: 16),
-            title: Text(switch (component) {
-              CharacterControllerComponent() => 'Character Controller',
-              RigidBodyComponent() => 'Rigid Body',
-              _ => component.runtimeType.toString(),
-            }, style: const TextStyle(fontSize: 12)),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Switch(
-                  key: ValueKey('component-enabled-$index'),
-                  value: component.enabled,
-                  onChanged: (enabled) =>
-                      model.setComponentEnabled(component, enabled),
-                ),
-                IconButton(
-                  key: ValueKey('component-delete-$index'),
-                  tooltip: 'Remove component',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => model.removeComponent(component),
-                  icon: const Icon(Icons.delete_outline, size: 18),
-                ),
-              ],
-            ),
+    final component = widget.component;
+    final model = widget.model;
+    final index = widget.index;
+    final title = switch (component) {
+      CharacterControllerComponent() => 'Character Controller',
+      RigidBodyComponent() => 'Rigid Body',
+      _ => component.runtimeType.toString(),
+    };
+    final settings = switch (component) {
+      CharacterControllerComponent() => _CharacterControllerSettings(
+        model: model,
+        controller: component,
+      ),
+      RigidBodyComponent() => _RigidBodySettings(
+        model: model,
+        controller: component,
+      ),
+      _ => null,
+    };
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surfaceContainerHighest
+              .withValues(alpha: 0.3),
+          borderRadius: BorderRadius.circular(5),
+          border: Border.all(
+            color: Theme.of(context).dividerColor.withValues(alpha: 0.45),
           ),
-          if (controller is CharacterControllerComponent)
-            _CharacterControllerSettings(model: model, controller: controller),
-          if (controller is RigidBodyComponent)
-            _RigidBodySettings(model: model, controller: controller),
-        ],
+        ),
+        child: Column(
+          children: [
+            SizedBox(
+              height: 34,
+              child: Row(
+                children: [
+                  IconButton(
+                    key: ValueKey('component-expand-$index'),
+                    tooltip: _expanded
+                        ? 'Collapse component settings'
+                        : 'Expand component settings',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 26,
+                      height: 30,
+                    ),
+                    onPressed: () => setState(() => _expanded = !_expanded),
+                    icon: Icon(
+                      _expanded ? Icons.expand_more : Icons.chevron_right,
+                      size: 18,
+                    ),
+                  ),
+                  Checkbox(
+                    key: ValueKey('component-enabled-$index'),
+                    value: component.enabled,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onChanged: (enabled) {
+                      if (enabled != null) {
+                        model.setComponentEnabled(component, enabled);
+                      }
+                    },
+                  ),
+                  const Icon(Icons.extension_outlined, size: 15),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => setState(() => _expanded = !_expanded),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    key: ValueKey('component-delete-$index'),
+                    tooltip: 'Remove component',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 28,
+                      height: 30,
+                    ),
+                    onPressed: () => model.removeComponent(component),
+                    icon: const Icon(Icons.delete_outline, size: 16),
+                  ),
+                  const SizedBox(width: 2),
+                ],
+              ),
+            ),
+            if (_expanded && settings != null) ...[
+              Divider(
+                height: 1,
+                color: Theme.of(context).dividerColor.withValues(alpha: 0.45),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
+                child: settings,
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -290,75 +379,224 @@ class _RigidBodySettings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          DropdownButtonFormField<physics.BodyType>(
-            key: const ValueKey('rigid-body-type'),
-            initialValue: controller.bodyType,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Body type',
-              isDense: true,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _InspectorGroupLabel('RIGID BODY'),
+        Row(
+          children: [
+            const SizedBox(
+              width: 76,
+              child: Text('Body type', style: TextStyle(fontSize: 11)),
             ),
-            items: const [
-              DropdownMenuItem(
-                value: physics.BodyType.dynamic_,
-                child: Text('Dynamic'),
+            Expanded(
+              child: Container(
+                height: 30,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(
+                    color: Theme.of(context).dividerColor
+                        .withValues(alpha: 0.55),
+                  ),
+                ),
+                child: DropdownButton<physics.BodyType>(
+                  key: const ValueKey('rigid-body-type'),
+                  value: controller.bodyType,
+                  isExpanded: true,
+                  underline: const SizedBox.shrink(),
+                  iconSize: 16,
+                  style: const TextStyle(fontSize: 11),
+                  items: const [
+                    DropdownMenuItem(
+                      value: physics.BodyType.dynamic_,
+                      child: Text('Dynamic'),
+                    ),
+                    DropdownMenuItem(
+                      value: physics.BodyType.fixed,
+                      child: Text('Fixed'),
+                    ),
+                    DropdownMenuItem(
+                      value: physics.BodyType.kinematic,
+                      child: Text('Kinematic'),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    if (value == null) return;
+                    model.updateComponent(
+                      controller,
+                      () => controller.bodyType = value,
+                    );
+                  },
+                ),
               ),
-              DropdownMenuItem(
-                value: physics.BodyType.fixed,
-                child: Text('Fixed'),
-              ),
-              DropdownMenuItem(
-                value: physics.BodyType.kinematic,
-                child: Text('Kinematic'),
+            ),
+          ],
+        ),
+        _CompactCheckSetting(
+          keyName: 'rigid-body-use-gravity',
+          label: 'Use gravity',
+          value: controller.useGravity,
+          onChanged: (enabled) => model.updateComponent(
+            controller,
+            () => controller.useGravity = enabled,
+          ),
+        ),
+        const SizedBox(height: 4),
+        const _InspectorGroupLabel('BOX COLLIDER'),
+        const Padding(
+          padding: EdgeInsets.only(bottom: 3),
+          child: Text(
+            'Half extents',
+            style: TextStyle(fontSize: 11, color: Colors.white70),
+          ),
+        ),
+        Row(
+          children: [
+            for (final (axis, label) in [(0, 'X'), (1, 'Y'), (2, 'Z')]) ...[
+              if (axis > 0) const SizedBox(width: 4),
+              Expanded(
+                child: _InspectorNumberField(
+                  keyName: 'rigid-body-half-extent-$axis',
+                  axis: label,
+                  value: controller.halfExtents[axis],
+                  min: 0.05,
+                  max: 10,
+                  onChanged: (value) => model.updateComponent(controller, () {
+                    final extents = controller.halfExtents;
+                    extents[axis] = value;
+                    controller.halfExtents = extents;
+                  }),
+                ),
               ),
             ],
-            onChanged: (value) {
-              if (value == null) return;
-              model.updateComponent(
-                controller,
-                () => controller.bodyType = value,
-              );
-            },
+          ],
+        ),
+        _CompactCheckSetting(
+          keyName: 'rigid-body-preview-collider',
+          label: 'Preview collider',
+          value: controller.previewCollider,
+          onChanged: (enabled) => model.updateComponent(
+            controller,
+            () => controller.previewCollider = enabled,
           ),
-          SwitchListTile(
-            key: const ValueKey('rigid-body-use-gravity'),
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Use gravity'),
-            value: controller.useGravity,
-            onChanged: (enabled) => model.updateComponent(
-              controller,
-              () => controller.useGravity = enabled,
-            ),
-          ),
-          for (final (axis, label) in [
-            (0, 'Collider half-width (X)'),
-            (1, 'Collider half-height (Y)'),
-            (2, 'Collider half-depth (Z)'),
-          ])
-            _NumericSetting(
-              label: label,
-              value: controller.halfExtents[axis],
-              min: 0.05,
-              max: 10,
-              onChanged: (value) => model.updateComponent(controller, () {
-                final extents = controller.halfExtents;
-                extents[axis] = value;
-                controller.halfExtents = extents;
-              }),
-              keyName: 'rigid-body-half-extent-$axis',
-            ),
+        ),
+        const Text(
+          'Collider size starts from node bounds.',
+          style: TextStyle(color: Colors.white54, fontSize: 10),
+        ),
+      ],
+    );
+  }
+}
+
+class _InspectorGroupLabel extends StatelessWidget {
+  const _InspectorGroupLabel(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 3),
+      child: Row(
+        children: [
           Text(
-            'Box collider auto-sized to the node bounds.',
-            style: const TextStyle(color: Colors.white54, fontSize: 11),
+            label,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.primary
+                  .withValues(alpha: 0.9),
+              fontSize: 9,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.6,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Divider(
+              height: 1,
+              color: Theme.of(context).dividerColor.withValues(alpha: 0.5),
+            ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _CompactCheckSetting extends StatelessWidget {
+  const _CompactCheckSetting({
+    required this.keyName,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String keyName;
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 30,
+      child: Row(
+        children: [
+          Expanded(child: Text(label, style: const TextStyle(fontSize: 11))),
+          Checkbox(
+            key: ValueKey(keyName),
+            value: value,
+            visualDensity: VisualDensity.compact,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            onChanged: (checked) {
+              if (checked != null) onChanged(checked);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InspectorNumberField extends StatelessWidget {
+  const _InspectorNumberField({
+    required this.keyName,
+    required this.axis,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.onChanged,
+  });
+
+  final String keyName;
+  final String axis;
+  final double value;
+  final double min;
+  final double max;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextFormField(
+      key: ValueKey(keyName),
+      initialValue: value.toStringAsFixed(2),
+      textAlign: TextAlign.center,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      textInputAction: TextInputAction.done,
+      style: const TextStyle(fontSize: 10),
+      decoration: InputDecoration(
+        prefixText: '$axis ',
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
+      ),
+      onFieldSubmitted: (text) {
+        final parsed = double.tryParse(text);
+        if (parsed == null || !parsed.isFinite) return;
+        onChanged(parsed.clamp(min, max).toDouble());
+      },
     );
   }
 }
@@ -391,11 +629,9 @@ class _CharacterControllerSettings extends StatelessWidget {
             ),
             keyName: 'character-walk-speed',
           ),
-          SwitchListTile(
-            key: const ValueKey('character-enable-jump'),
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Enable jump (Space)'),
+          _CompactCheckSetting(
+            keyName: 'character-enable-jump',
+            label: 'Enable jump (Space)',
             value: controller.enableJump,
             onChanged: (enabled) => model.updateComponent(
               controller,
@@ -425,11 +661,9 @@ class _CharacterControllerSettings extends StatelessWidget {
               ),
               keyName: 'character-jump-velocity',
             ),
-          SwitchListTile(
-            key: const ValueKey('character-enable-running'),
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Enable running (Shift)'),
+          _CompactCheckSetting(
+            keyName: 'character-enable-running',
+            label: 'Enable running (Shift)',
             value: controller.enableRunning,
             onChanged: (enabled) => model.updateComponent(
               controller,
@@ -520,23 +754,45 @@ class _NumericSetting extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final safeValue = value.clamp(min, max).toDouble();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(child: Text(label, style: const TextStyle(fontSize: 12))),
-            Text(safeValue.toStringAsFixed(1)),
-          ],
-        ),
-        Slider(
-          key: ValueKey(keyName),
-          value: safeValue,
-          min: min,
-          max: max,
-          onChanged: onChanged,
-        ),
-      ],
+    return SizedBox(
+      height: 40,
+      child: Row(
+        children: [
+          SizedBox(
+            width: 82,
+            child: Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 10),
+            ),
+          ),
+          Expanded(
+            child: SliderTheme(
+              data: Theme.of(context).sliderTheme.copyWith(
+                trackHeight: 2,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
+              ),
+              child: Slider(
+                key: ValueKey(keyName),
+                value: safeValue,
+                min: min,
+                max: max,
+                onChanged: onChanged,
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 30,
+            child: Text(
+              safeValue.toStringAsFixed(1),
+              textAlign: TextAlign.right,
+              style: const TextStyle(fontSize: 10),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -561,23 +817,54 @@ class _AnimationSetting extends StatelessWidget {
     final validValue = animations.any((entry) => entry.label == value)
         ? value
         : null;
-    return DropdownButtonFormField<String?>(
-      key: ValueKey(keyName),
-      initialValue: validValue,
-      isExpanded: true,
-      decoration: InputDecoration(labelText: label, isDense: true),
-      items: [
-        const DropdownMenuItem<String?>(
-          value: null,
-          child: Text('Not selected'),
-        ),
-        for (final entry in animations)
-          DropdownMenuItem<String?>(
-            value: entry.label,
-            child: Text(entry.label, overflow: TextOverflow.ellipsis),
+    return SizedBox(
+      height: 34,
+      child: Row(
+        children: [
+          SizedBox(
+            width: 82,
+            child: Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 10),
+            ),
           ),
-      ],
-      onChanged: onChanged,
+          Expanded(
+            child: Container(
+              height: 30,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(
+                  color: Theme.of(context).dividerColor.withValues(alpha: 0.55),
+                ),
+              ),
+              child: DropdownButton<String?>(
+                key: ValueKey(keyName),
+                value: validValue,
+                isExpanded: true,
+                underline: const SizedBox.shrink(),
+                iconSize: 16,
+                style: const TextStyle(fontSize: 10),
+                items: [
+                  const DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text('Not selected'),
+                  ),
+                  for (final entry in animations)
+                    DropdownMenuItem<String?>(
+                      value: entry.label,
+                      child: Text(entry.label, overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: onChanged,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -624,8 +911,10 @@ class _ComponentPickerDialogState extends State<_ComponentPickerDialog> {
         .toList();
     return AlertDialog(
       title: const Text('Add Component'),
+      titlePadding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      contentPadding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
       content: SizedBox(
-        width: 300,
+        width: 280,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -634,23 +923,37 @@ class _ComponentPickerDialogState extends State<_ComponentPickerDialog> {
               controller: _search,
               autofocus: true,
               decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search),
+                prefixIcon: Icon(Icons.search, size: 18),
                 hintText: 'Search components',
+                isDense: true,
               ),
               onChanged: (_) => setState(() {}),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
             SizedBox(
-              height: 240,
+              height: 200,
               child: options.isEmpty
                   ? const Center(child: Text('No components found'))
                   : ListView(
+                      padding: EdgeInsets.zero,
                       children: [
                         for (final option in options)
                           ListTile(
                             key: ValueKey('component-option-${option.name}'),
-                            leading: const Icon(Icons.extension),
-                            title: Text(option.name),
+                            dense: true,
+                            visualDensity: VisualDensity.compact,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                            ),
+                            minLeadingWidth: 24,
+                            leading: const Icon(
+                              Icons.extension_outlined,
+                              size: 16,
+                            ),
+                            title: Text(
+                              option.name,
+                              style: const TextStyle(fontSize: 12),
+                            ),
                             onTap: () => Navigator.pop(context, option),
                           ),
                       ],
@@ -679,8 +982,8 @@ class _PanelCard extends StatelessWidget {
     return Card(
       elevation: 6,
       child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: SizedBox(width: 232, child: child),
+        padding: const EdgeInsets.all(8),
+        child: SizedBox(width: 260, child: child),
       ),
     );
   }

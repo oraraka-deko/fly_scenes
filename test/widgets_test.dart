@@ -258,6 +258,8 @@ void main() {
     expect(controller.enableJump, isTrue);
     expect(controller.enableRunning, isTrue);
     expect(controller.animationOptions.map((option) => option.label), ['Walk']);
+    await tester.tap(find.byKey(const ValueKey('component-expand-0')));
+    await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('character-walk-animation')),
       findsOneWidget,
@@ -280,7 +282,7 @@ void main() {
     await tester.pump();
     expect(controller.walkSpeed, 5);
 
-    final enabled = tester.widget<Switch>(
+    final enabled = tester.widget<Checkbox>(
       find.byKey(const ValueKey('component-enabled-0')),
     );
     enabled.onChanged!(false);
@@ -320,7 +322,10 @@ void main() {
     final rigidBody = node.getComponent<RigidBodyComponent>()!;
     expect(rigidBody.bodyType, physics.BodyType.dynamic_);
     expect(rigidBody.halfExtents, vm.Vector3.all(0.5));
+    expect(rigidBody.previewCollider, isFalse);
     expect(find.text('Rigid Body'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('component-expand-0')));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('rigid-body-type')));
     await tester.pumpAndSettle();
@@ -328,21 +333,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(rigidBody.bodyType, physics.BodyType.fixed);
 
-    final colliderWidth = tester.widget<Slider>(
+    await tester.enterText(
       find.byKey(const ValueKey('rigid-body-half-extent-0')),
+      '2',
     );
-    colliderWidth.onChanged!(2);
-    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
     expect(rigidBody.halfExtents.x, 2);
 
-    final gravity = tester.widget<SwitchListTile>(
+    final preview = tester.widget<Checkbox>(
+      find.byKey(const ValueKey('rigid-body-preview-collider')),
+    );
+    preview.onChanged!(true);
+    await tester.pumpAndSettle();
+    expect(rigidBody.previewCollider, isTrue);
+
+    final gravity = tester.widget<Checkbox>(
       find.byKey(const ValueKey('rigid-body-use-gravity')),
     );
     gravity.onChanged!(false);
     await tester.pump();
     expect(rigidBody.useGravity, isFalse);
 
-    final enabled = tester.widget<Switch>(
+    final enabled = tester.widget<Checkbox>(
       find.byKey(const ValueKey('component-enabled-0')),
     );
     enabled.onChanged!(false);
