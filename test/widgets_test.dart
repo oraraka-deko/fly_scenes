@@ -1,0 +1,233 @@
+import 'package:material_ui/material_ui.dart' hide Animation;
+import 'package:flutter_scene/scene.dart' show Node;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:vector_math/vector_math.dart' as vm;
+
+import 'package:fly_scenes/controllers/animation_playback_controller.dart';
+import 'package:fly_scenes/controllers/transform_editor_controller.dart';
+import 'package:fly_scenes/gizmo/gizmo.dart';
+import 'package:fly_scenes/widgets/animation_bar.dart';
+import 'package:fly_scenes/controllers/scene_selection.dart';
+import 'package:fly_scenes/widgets/open_model_bar.dart';
+import 'package:fly_scenes/widgets/outliner_panel.dart';
+import 'package:fly_scenes/widgets/transform_panel.dart';
+
+Widget _wrap(Widget child) => MaterialApp(
+  theme: ThemeData.dark(),
+  home: Scaffold(body: child),
+);
+
+const _names = ['Idle', 'Walk', 'Run'];
+
+String _textOf(WidgetTester tester, String key) =>
+    tester.widget<Text>(find.byKey(ValueKey(key))).data!;
+
+void main() {
+  testWidgets('AnimationBar slider changes controller speed', (tester) async {
+    final controller = AnimationPlaybackController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _wrap(
+        AnimationBar(
+          controller: controller,
+          animationNames: _names,
+          selectedAnimation: 'Idle',
+          onAnimationSelected: (_) {},
+        ),
+      ),
+    );
+
+    expect(controller.speed, 1.0);
+    final slider = tester.widget<Slider>(
+      find.byKey(const ValueKey('animation-speed-slider')),
+    );
+    slider.onChanged!(2.5);
+    await tester.pump();
+    expect(controller.speed, closeTo(2.5, 1e-9));
+    expect(_textOf(tester, 'animation-speed-label'), '2.50×');
+  });
+
+  testWidgets('AnimationBar pause toggle and speed reset', (tester) async {
+    final controller = AnimationPlaybackController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _wrap(
+        AnimationBar(
+          controller: controller,
+          animationNames: _names,
+          selectedAnimation: 'Idle',
+          onAnimationSelected: (_) {},
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('animation-play-pause')));
+    await tester.pump();
+    expect(controller.paused, isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('animation-play-pause')));
+    await tester.pump();
+    expect(controller.paused, isFalse);
+
+    controller.setSpeed(3.0);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('animation-speed-reset')));
+    await tester.pump();
+    expect(controller.speed, AnimationPlaybackController.defaultSpeed);
+  });
+
+  testWidgets('AnimationBar picker calls back', (tester) async {
+    String? selected;
+    final controller = AnimationPlaybackController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _wrap(
+        AnimationBar(
+          controller: controller,
+          animationNames: _names,
+          selectedAnimation: 'Idle',
+          onAnimationSelected: (v) => selected = v,
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('animation-picker')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Run').last);
+    await tester.pumpAndSettle();
+    expect(selected, 'Run');
+  });
+
+  testWidgets('OpenModelBar reports the file and starts a load', (
+    tester,
+  ) async {
+    var opened = 0;
+    await tester.pumpWidget(
+      _wrap(
+        OpenModelBar(
+          fileName: 'hero.glb',
+          animationCount: 3,
+          busy: false,
+          onOpen: () => opened++,
+        ),
+      ),
+    );
+    expect(find.text('3 animations'), findsOneWidget);
+    expect(find.text('hero.glb'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('open-model')));
+    await tester.pump();
+    expect(opened, 1);
+  });
+
+  testWidgets('OpenModelBar shows a load error and ignores taps while busy', (
+    tester,
+  ) async {
+    var opened = 0;
+    await tester.pumpWidget(
+      _wrap(
+        OpenModelBar(
+          fileName: 'hero.glb',
+          animationCount: 0,
+          busy: true,
+          onOpen: () => opened++,
+          error: 'Choose a .glb or .gltf file',
+        ),
+      ),
+    );
+    expect(find.text('No animations'), findsNothing);
+    expect(find.text('0 animations'), findsOneWidget);
+    expect(find.text('Choose a .glb or .gltf file'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('open-model')));
+    await tester.pump();
+    expect(opened, 0);
+  });
+
+  testWidgets('TransformPanel readouts follow the editor', (tester) async {
+    final rig = Node();
+    final editor = TransformEditorController(rig);
+    addTearDown(editor.dispose);
+    await tester.pumpWidget(_wrap(TransformPanel(controller: editor)));
+
+    expect(find.byKey(const ValueKey('transform-pos-x')), findsOneWidget);
+
+    editor.setPosition(vm.Vector3(1.25, -2, 3.5));
+    await tester.pump();
+    expect(_textOf(tester, 'transform-pos-x'), '1.25');
+    expect(_textOf(tester, 'transform-pos-y'), '-2.00');
+    expect(_textOf(tester, 'transform-pos-z'), '3.50');
+
+    editor.rotateByLocalAxis(1, 3.141592653589793 / 2);
+    await tester.pump();
+    expect(double.parse(_textOf(tester, 'transform-rot-y')), closeTo(90, 0.1));
+
+    editor.mode = GizmoMode.rotate;
+    await tester.pump();
+    expect(find.byKey(const ValueKey('transform-mode-rotate')), findsOneWidget);
+
+    editor.scaleAxis(2, 3);
+    await tester.pump();
+    expect(_textOf(tester, 'transform-scale-z'), '3.00');
+
+    await tester.tap(find.byKey(const ValueKey('transform-reset')));
+    await tester.pump();
+    expect(editor.position, vm.Vector3.zero());
+    expect(editor.scale, vm.Vector3(1, 1, 1));
+    expect(_textOf(tester, 'transform-pos-x'), '0.00');
+    expect(_textOf(tester, 'transform-scale-x'), '1.00');
+  });
+
+  testWidgets('TransformPanel mode buttons set the editor mode', (
+    tester,
+  ) async {
+    final rig = Node();
+    final editor = TransformEditorController(rig);
+    addTearDown(editor.dispose);
+    await tester.pumpWidget(_wrap(TransformPanel(controller: editor)));
+
+    await tester.tap(find.byKey(const ValueKey('transform-mode-rotate')));
+    await tester.pump();
+    expect(editor.mode, GizmoMode.rotate);
+
+    await tester.tap(find.byKey(const ValueKey('transform-mode-scale')));
+    await tester.pump();
+    expect(editor.mode, GizmoMode.scale);
+  });
+
+  testWidgets('Outliner menu renames and deletes a model row', (tester) async {
+    final selection = SceneSelectionController();
+    addTearDown(selection.dispose);
+    final model = Node(name: 'Hero.glb');
+    Node? renamed;
+    Node? deleted;
+    await tester.pumpWidget(
+      _wrap(
+        OutlinerPanel(
+          selection: selection,
+          roots: [model],
+          groups: const {},
+          models: {model},
+          isProtected: (_) => false,
+          onRename: (node) => renamed = node,
+          onDeleteNode: (node) => deleted = node,
+        ),
+      ),
+    );
+
+    await tester.tap(find.byTooltip('Object menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rename'));
+    await tester.pumpAndSettle();
+    expect(renamed, same(model));
+
+    await tester.tap(find.byTooltip('Object menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(deleted, same(model));
+  });
+
+  testWidgets('TransformPanel is disabled without an editor', (tester) async {
+    await tester.pumpWidget(_wrap(const TransformPanel(controller: null)));
+    expect(find.byKey(const ValueKey('transform-disabled')), findsOneWidget);
+    expect(find.byKey(const ValueKey('transform-reset')), findsNothing);
+  });
+}
