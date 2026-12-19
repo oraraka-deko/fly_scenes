@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_scene/kit.dart' show ThirdPersonControllerComponent;
 import 'package:flutter_scene/scene.dart' show AnimationClip, Component, Node;
 import 'package:flutter_scene_input/flutter_scene_input.dart';
@@ -76,7 +78,11 @@ class CharacterControllerComponent extends ThirdPersonControllerComponent {
         enableRunning &&
         (player?.button(DefaultActions.sprint).pressed ?? false);
     runMultiplier = runSpeed / walkSpeed.clamp(0.1, double.infinity);
-    setMoveInput(movement, isRunning: running);
+    setMoveInput(
+      movement,
+      isRunning: running,
+      cameraHeadingYaw: _movementHeadingYaw(),
+    );
     if (enableJump &&
         (player?.button(DefaultActions.jump).justPressed ?? false)) {
       jump();
@@ -186,5 +192,13 @@ class CharacterControllerComponent extends ThirdPersonControllerComponent {
     _activeClip = null;
     _activeClipNode = null;
     _activeAnimation = null;
+  }
+
+  double _movementHeadingYaw() {
+    final forward = node.forward;
+    if (forward.x * forward.x + forward.z * forward.z < 1e-12) {
+      return yaw;
+    }
+    return math.atan2(-forward.x, -forward.z);
   }
 }

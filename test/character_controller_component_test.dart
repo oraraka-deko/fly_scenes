@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart' show PhysicalKeyboardKey;
 import 'package:flutter_scene/scene.dart' show Animation, Node;
 import 'package:flutter_scene_input/flutter_scene_input.dart';
@@ -50,6 +52,46 @@ void main() {
       expect(controller.velocity, vm.Vector3.zero());
     },
   );
+
+  test('movement follows the character heading for all four directions', () {
+    final cases = <(PhysicalKeyboardKey, double, double)>[
+      (PhysicalKeyboardKey.keyW, -1, 0),
+      (PhysicalKeyboardKey.keyS, 1, 0),
+      (PhysicalKeyboardKey.keyA, 0, 1),
+      (PhysicalKeyboardKey.keyD, 0, -1),
+    ];
+
+    for (final (key, expectedX, expectedZ) in cases) {
+      final input = InputSystem();
+      final player = input.defaultPlayer;
+      player.contexts.push(DefaultActions.character);
+
+      final node = Node()
+        ..rotation = vm.Quaternion.axisAngle(vm.Vector3(0, 1, 0), math.pi / 2);
+      node.addComponent(PlayerBinding(player));
+      final controller = CharacterControllerComponent(
+        groundPlaneHeight: 0,
+        obstacleRadius: 0,
+      );
+      node.addComponent(controller);
+      controller.setRuntimeActive(true);
+
+      player.inject(key.control, 1);
+      input.advanceFrame(1 / 60);
+      controller.update(1 / 60);
+
+      if (expectedX == 0) {
+        expect(controller.velocity.x.abs(), lessThan(1e-6));
+      } else {
+        expect(controller.velocity.x * expectedX, greaterThan(0));
+      }
+      if (expectedZ == 0) {
+        expect(controller.velocity.z.abs(), lessThan(1e-6));
+      } else {
+        expect(controller.velocity.z * expectedZ, greaterThan(0));
+      }
+    }
+  });
 
   test('animation choices resolve from an animated ancestor', () {
     final animatedRoot = Node();
