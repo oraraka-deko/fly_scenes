@@ -5,10 +5,15 @@ import 'package:flutter_scene/scene.dart';
 
 /// One clip from a loaded model, with a label that is unique in the picker.
 class ModelAnimationEntry {
-  const ModelAnimationEntry({required this.label, required this.animation});
+  const ModelAnimationEntry({
+    required this.label,
+    required this.animation,
+    this.source,
+  });
 
   final String label;
   final Animation animation;
+  final Node? source;
 }
 
 /// Builds picker labels from glTF animation names.
@@ -44,7 +49,65 @@ List<ModelAnimationEntry> listModelAnimations(Node model) {
   );
   return [
     for (var i = 0; i < animations.length; i++)
-      ModelAnimationEntry(label: labels[i], animation: animations[i]),
+      ModelAnimationEntry(
+        label: labels[i],
+        animation: animations[i],
+        source: model,
+      ),
+  ];
+}
+
+/// Animations available to [node], including clips on an animated ancestor
+/// and clips on descendants when [node] is an import wrapper.
+List<ModelAnimationEntry> listModelAnimationsForNode(Node node) {
+  Node? current = node;
+  while (current != null) {
+    if (current.parsedAnimations.isNotEmpty) {
+      return _listAnimations(current, current.parsedAnimations);
+    }
+    current = current.parent;
+  }
+
+  final sources = <Node>[];
+  void walk(Node current) {
+    if (current.parsedAnimations.isNotEmpty) sources.add(current);
+    for (final child in current.children) {
+      walk(child);
+    }
+  }
+
+  walk(node);
+  final animations = <(Node, Animation)>[
+    for (final source in sources)
+      for (final animation in source.parsedAnimations) (source, animation),
+  ];
+  final labels = uniqueAnimationLabels(
+    animations.map((entry) => entry.$2.name),
+  );
+  return [
+    for (var i = 0; i < animations.length; i++)
+      ModelAnimationEntry(
+        label: labels[i],
+        animation: animations[i].$2,
+        source: animations[i].$1,
+      ),
+  ];
+}
+
+List<ModelAnimationEntry> _listAnimations(
+  Node source,
+  List<Animation> animations,
+) {
+  final labels = uniqueAnimationLabels(
+    animations.map((animation) => animation.name),
+  );
+  return [
+    for (var i = 0; i < animations.length; i++)
+      ModelAnimationEntry(
+        label: labels[i],
+        animation: animations[i],
+        source: source,
+      ),
   ];
 }
 

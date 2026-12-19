@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart' hide Animation;
-import 'package:flutter_scene/scene.dart' show Node;
+import 'package:flutter_scene/scene.dart' show Animation, CameraComponent, Node;
+import 'package:flutter_scene/physics.dart' as physics;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
@@ -8,6 +9,9 @@ import 'package:fly_scenes/controllers/transform_editor_controller.dart';
 import 'package:fly_scenes/gizmo/gizmo.dart';
 import 'package:fly_scenes/widgets/animation_bar.dart';
 import 'package:fly_scenes/controllers/scene_selection.dart';
+import 'package:fly_scenes/components/character_controller_component.dart';
+import 'package:fly_scenes/components/rigid_body_component.dart';
+import 'package:fly_scenes/models/node_managing_model.dart';
 import 'package:fly_scenes/widgets/open_model_bar.dart';
 import 'package:fly_scenes/widgets/outliner_panel.dart';
 import 'package:fly_scenes/widgets/transform_panel.dart';
@@ -190,6 +194,165 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('transform-mode-scale')));
     await tester.pump();
     expect(editor.mode, GizmoMode.scale);
+  });
+
+  testWidgets('Components tab searches and attaches a component to its node', (
+    tester,
+  ) async {
+    final node = Node(name: 'Selected');
+    final model = NodeManagingModel(node);
+    addTearDown(model.dispose);
+    await tester.pumpWidget(
+      _wrap(TransformPanel(controller: null, nodeModel: model)),
+    );
+
+    await tester.tap(find.text('Components'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('components-add')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('component-search')),
+      'cam',
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('component-option-Camera')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('component-option-Camera')));
+    await tester.pumpAndSettle();
+
+    expect(node.getComponents<CameraComponent>(), hasLength(1));
+    expect(model.components, hasLength(1));
+    expect(find.text('CameraComponent'), findsOneWidget);
+  });
+
+  testWidgets('Character Controller settings and component actions work', (
+    tester,
+  ) async {
+    final node = Node(name: 'Character');
+    node.addParsedAnimation(Animation(name: 'Walk'));
+    final model = NodeManagingModel(node);
+    addTearDown(model.dispose);
+    await tester.pumpWidget(
+      _wrap(TransformPanel(controller: null, nodeModel: model)),
+    );
+
+    await tester.tap(find.text('Components'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('components-add')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('component-search')),
+      'character',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('component-option-Character Controller')),
+    );
+    await tester.pumpAndSettle();
+
+    final controller = node.getComponent<CharacterControllerComponent>()!;
+    expect(controller.walkSpeed, 4);
+    expect(controller.runSpeed, 7);
+    expect(controller.enableJump, isTrue);
+    expect(controller.enableRunning, isTrue);
+    expect(controller.animationOptions.map((option) => option.label), ['Walk']);
+    expect(
+      find.byKey(const ValueKey('character-walk-animation')),
+      findsOneWidget,
+    );
+    final walkAnimation = find.byKey(
+      const ValueKey('character-walk-animation'),
+    );
+    await tester.drag(find.byType(ListView).last, const Offset(0, -500));
+    await tester.pumpAndSettle();
+    await tester.tap(walkAnimation);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Walk').last);
+    await tester.pumpAndSettle();
+    expect(controller.walkAnimation, 'Walk');
+
+    final walkSpeed = tester.widget<Slider>(
+      find.byKey(const ValueKey('character-walk-speed')),
+    );
+    walkSpeed.onChanged!(5);
+    await tester.pump();
+    expect(controller.walkSpeed, 5);
+
+    final enabled = tester.widget<Switch>(
+      find.byKey(const ValueKey('component-enabled-0')),
+    );
+    enabled.onChanged!(false);
+    await tester.pump();
+    expect(controller.enabled, isFalse);
+
+    await tester.drag(find.byType(ListView).last, const Offset(0, 500));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('component-delete-0')));
+    await tester.pumpAndSettle();
+    expect(node.getComponents<CharacterControllerComponent>(), isEmpty);
+    expect(model.components, isEmpty);
+  });
+
+  testWidgets('Rigid Body can be added and configured on a selected node', (
+    tester,
+  ) async {
+    final node = Node(name: 'Box');
+    final model = NodeManagingModel(node);
+    addTearDown(model.dispose);
+    await tester.pumpWidget(
+      _wrap(TransformPanel(controller: null, nodeModel: model)),
+    );
+
+    await tester.tap(find.text('Components'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('components-add')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('component-search')),
+      'rigid',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('component-option-Rigid Body')));
+    await tester.pumpAndSettle();
+
+    final rigidBody = node.getComponent<RigidBodyComponent>()!;
+    expect(rigidBody.bodyType, physics.BodyType.dynamic_);
+    expect(rigidBody.halfExtents, vm.Vector3.all(0.5));
+    expect(find.text('Rigid Body'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('rigid-body-type')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fixed').last);
+    await tester.pumpAndSettle();
+    expect(rigidBody.bodyType, physics.BodyType.fixed);
+
+    final colliderWidth = tester.widget<Slider>(
+      find.byKey(const ValueKey('rigid-body-half-extent-0')),
+    );
+    colliderWidth.onChanged!(2);
+    await tester.pump();
+    expect(rigidBody.halfExtents.x, 2);
+
+    final gravity = tester.widget<SwitchListTile>(
+      find.byKey(const ValueKey('rigid-body-use-gravity')),
+    );
+    gravity.onChanged!(false);
+    await tester.pump();
+    expect(rigidBody.useGravity, isFalse);
+
+    final enabled = tester.widget<Switch>(
+      find.byKey(const ValueKey('component-enabled-0')),
+    );
+    enabled.onChanged!(false);
+    await tester.pump();
+    expect(rigidBody.enabled, isFalse);
+
+    await tester.tap(find.byKey(const ValueKey('component-delete-0')));
+    await tester.pumpAndSettle();
+    expect(node.getComponent<RigidBodyComponent>(), isNull);
+    expect(model.components, isEmpty);
   });
 
   testWidgets('Outliner menu renames and deletes a model row', (tester) async {

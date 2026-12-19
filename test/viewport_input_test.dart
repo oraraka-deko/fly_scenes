@@ -36,7 +36,7 @@ void main() {
     controller.viewportSize = _size;
     controller.update(0);
     camera = PerspectiveCamera(
-      position: vm.Vector3(0, 0, -5),
+      position: vm.Vector3(0, 0, 5),
       target: vm.Vector3.zero(),
     );
     repaint = ValueNotifier<int>(0);

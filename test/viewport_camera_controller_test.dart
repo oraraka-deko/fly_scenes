@@ -1,4 +1,4 @@
-﻿import 'dart:math' as math;
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_scene/scene.dart';
@@ -44,10 +44,10 @@ void main() {
       );
       expect(c.eye.x, closeTo(0, 1e-9));
       expect(c.eye.y, closeTo(1, 1e-9));
-      expect(c.eye.z, closeTo(-5, 1e-9));
+      expect(c.eye.z, closeTo(5, 1e-9));
       expect(c.forward.x, closeTo(0, 1e-9));
       expect(c.forward.y, closeTo(0, 1e-9));
-      expect(c.forward.z, closeTo(1, 1e-9));
+      expect(c.forward.z, closeTo(-1, 1e-9));
       expect(c.right.x, closeTo(1, 1e-9));
     });
 
@@ -65,43 +65,54 @@ void main() {
       expect(c.pitch, closeTo(-ViewportCameraController.pitchLimit, 1e-9));
     });
 
-    test('panBy moves pivot and eye in the view plane, scaled by distance/fov', () {
-      final c = _makeController(distance: 5);
-      final eyeBefore = c.eye;
-      final wpp = 2 * 5 * math.tan(25 * vm.degrees2Radians) / _viewport.height;
-      c.panBy(100, 0);
-      expect(c.pivot.x, closeTo(-100 * wpp, 1e-6));
-      expect(c.pivot.y, closeTo(0, 1e-6));
-      expect(c.pivot.z, closeTo(0, 1e-6));
-      expect(c.eye.x, closeTo(eyeBefore.x - 100 * wpp, 1e-6));
-      expect(c.eye.z, closeTo(eyeBefore.z, 1e-6));
+    test(
+      'panBy moves pivot and eye in the view plane, scaled by distance/fov',
+      () {
+        final c = _makeController(distance: 5);
+        final eyeBefore = c.eye;
+        final wpp =
+            2 * 5 * math.tan(25 * vm.degrees2Radians) / _viewport.height;
+        c.panBy(100, 0);
+        expect(c.pivot.x, closeTo(-100 * wpp, 1e-6));
+        expect(c.pivot.y, closeTo(0, 1e-6));
+        expect(c.pivot.z, closeTo(0, 1e-6));
+        expect(c.eye.x, closeTo(eyeBefore.x - 100 * wpp, 1e-6));
+        expect(c.eye.z, closeTo(eyeBefore.z, 1e-6));
 
-      c.panBy(0, 50);
-      expect(c.pivot.y, closeTo(50 * wpp, 1e-6));
-      expect(c.eye.y, closeTo(eyeBefore.y + 50 * wpp, 1e-6));
-    });
+        c.panBy(0, 50);
+        expect(c.pivot.y, closeTo(50 * wpp, 1e-6));
+        expect(c.eye.y, closeTo(eyeBefore.y + 50 * wpp, 1e-6));
+      },
+    );
 
-    test('zoomBy is exponential, respects limits, and moves eye toward pivot', () {
-      final c = _makeController(distance: 10, minDistance: 1, maxDistance: 20);
-      final eyeBefore = c.eye;
-      c.zoomBy(120);
-      final expected = 10 * math.exp(-120 / 300);
-      expect(c.distance, closeTo(expected, 1e-9));
-      final eyeAfter = c.eye;
-      expect((eyeAfter - eyeBefore).length, closeTo(10 - expected, 1e-6));
-      expect((eyeAfter - c.pivot).length, closeTo(expected, 1e-6));
+    test(
+      'zoomBy is exponential, respects limits, and moves eye toward pivot',
+      () {
+        final c = _makeController(
+          distance: 10,
+          minDistance: 1,
+          maxDistance: 20,
+        );
+        final eyeBefore = c.eye;
+        c.zoomBy(120);
+        final expected = 10 * math.exp(-120 / 300);
+        expect(c.distance, closeTo(expected, 1e-9));
+        final eyeAfter = c.eye;
+        expect((eyeAfter - eyeBefore).length, closeTo(10 - expected, 1e-6));
+        expect((eyeAfter - c.pivot).length, closeTo(expected, 1e-6));
 
-      c.zoomBy(100000); // clamped per event, repeated below to reach min
-      for (var i = 0; i < 50; i++) {
-        c.zoomBy(240);
-      }
-      expect(c.distance, closeTo(1, 1e-9));
+        c.zoomBy(100000); // clamped per event, repeated below to reach min
+        for (var i = 0; i < 50; i++) {
+          c.zoomBy(240);
+        }
+        expect(c.distance, closeTo(1, 1e-9));
 
-      for (var i = 0; i < 50; i++) {
-        c.zoomBy(-240);
-      }
-      expect(c.distance, closeTo(20, 1e-9));
-    });
+        for (var i = 0; i < 50; i++) {
+          c.zoomBy(-240);
+        }
+        expect(c.distance, closeTo(20, 1e-9));
+      },
+    );
 
     test('look keeps the eye fixed and re-anchors the pivot along forward', () {
       final c = _makeController(pivot: vm.Vector3(0, 1, 0), distance: 5);
@@ -156,16 +167,16 @@ void main() {
       var eyeBefore = c.eye;
       var pivotBefore = c.pivot;
       step(LogicalKeyboardKey.keyW, 0.1);
-      expect(c.eye.z - eyeBefore.z, closeTo(0.3, 1e-6));
-      expect(c.pivot.z - pivotBefore.z, closeTo(0.3, 1e-6));
+      expect(c.eye.z - eyeBefore.z, closeTo(-0.3, 1e-6));
+      expect(c.pivot.z - pivotBefore.z, closeTo(-0.3, 1e-6));
 
       eyeBefore = c.eye;
       step(LogicalKeyboardKey.keyW, 0.1, boost: true);
-      expect(c.eye.z - eyeBefore.z, closeTo(1.2, 1e-6));
+      expect(c.eye.z - eyeBefore.z, closeTo(-1.2, 1e-6));
 
       eyeBefore = c.eye;
       step(LogicalKeyboardKey.keyS, 0.1);
-      expect(c.eye.z - eyeBefore.z, closeTo(-0.3, 1e-6));
+      expect(c.eye.z - eyeBefore.z, closeTo(0.3, 1e-6));
 
       eyeBefore = c.eye;
       step(LogicalKeyboardKey.keyD, 0.1);

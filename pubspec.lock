@@ -33,6 +33,22 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.2"
+  box3d:
+    dependency: transitive
+    description:
+      name: box3d
+      sha256: b9ca8b69bf928076d15960758b74dd605874f6441b7fb200069838e6bf4244e1
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.2"
+  brotli_fast:
+    dependency: transitive
+    description:
+      name: brotli_fast
+      sha256: "1acc8f2170c4582bd7dc475f2ff5a19971866915e26e5bb2f1318833897dd8fc"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.0.0"
   characters:
     dependency: transitive
     description:
@@ -121,6 +137,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.0"
+  file:
+    dependency: transitive
+    description:
+      name: file
+      sha256: a3b4f84adafef897088c160faf7dfffb7696046cb13ae90b508c2cbc95d3b8d4
+      url: "https://pub.dev"
+    source: hosted
+    version: "7.0.1"
   file_selector:
     dependency: "direct main"
     description:
@@ -228,10 +252,24 @@ packages:
     dependency: "direct main"
     description:
       name: flutter_scene
-      sha256: "12637c038aa46e10fcf4ff4b0d80f6b2f8ed98b25a74bbb6658bd646543b8609"
+      sha256: "193e49cd4e1b0c253813f52cf0f26e017c8a5b68b2f9b3c11dc6c3b92266010e"
       url: "https://pub.dev"
     source: hosted
-    version: "0.24.6"
+    version: "0.25.1"
+  flutter_scene_box3d:
+    dependency: "direct main"
+    description:
+      path: "../flutter_scene/packages/flutter_scene_box3d"
+      relative: true
+    source: path
+    version: "0.2.3"
+  flutter_scene_input:
+    dependency: "direct main"
+    description:
+      path: "../flutter_scene/packages/flutter_scene_input"
+      relative: true
+    source: path
+    version: "0.1.1"
   flutter_test:
     dependency: "direct dev"
     description: flutter
@@ -242,6 +280,70 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
+  gamepads:
+    dependency: transitive
+    description:
+      name: gamepads
+      sha256: b4026ead4da4f18dd7a2934dd35a97b82443c463b31f98588738c72d85392deb
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.16"
+  gamepads_android:
+    dependency: transitive
+    description:
+      name: gamepads_android
+      sha256: "8a1fdda0478232ebe05ce70d0ddd350056a45a92b209baec122577d0acc9461f"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.12"
+  gamepads_darwin:
+    dependency: transitive
+    description:
+      name: gamepads_darwin
+      sha256: ab7d2c8ee84ffc989a8c942204c1bc2d6c6585dfa640a30c5e72ef5e4cdf8c91
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.4"
+  gamepads_linux:
+    dependency: transitive
+    description:
+      name: gamepads_linux
+      sha256: "7177a3a24aeb41f7bcb273621a0cc8f46b97e198d1d624c04d43af74faca84a0"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.4"
+  gamepads_platform_interface:
+    dependency: transitive
+    description:
+      name: gamepads_platform_interface
+      sha256: "51b243f64c3d02900ac37eef0ed0177710ef5b0a1265dbf46bb93ca0f4200f17"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.4"
+  gamepads_web:
+    dependency: transitive
+    description:
+      name: gamepads_web
+      sha256: "5ceaa635cdba536f1ee2b650227c39f5e4a8b1ec6588b00ea0ea6e7291d8e62e"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.3"
+  gamepads_windows:
+    dependency: transitive
+    description:
+      name: gamepads_windows
+      sha256: "5237693259939752c9bc67d98f8477260f30fc38c8823901a3eef4f5e005b166"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.3.4"
+  glob:
+    dependency: transitive
+    description:
+      name: glob
+      sha256: "218aeb56050c714f62a3182775320dfa04602b55074873e24e31bbd39bda96fb"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.2.0"
   hooks:
     dependency: "direct main"
     description:
@@ -362,6 +464,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.19.0"
+  native_toolchain_c:
+    dependency: transitive
+    description:
+      name: native_toolchain_c
+      sha256: "6c049c1ca4854a8dc0f118042eefef3e3eac572ad9e5f4047e44cf3dcb9191f0"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.19.7"
   path:
     dependency: transitive
     description:
@@ -370,6 +480,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.9.1"
+  platform:
+    dependency: transitive
+    description:
+      name: platform
+      sha256: a36d119c13416516a7b5913fbe8af8531e11633d784c550b2125f76c758524ec
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.2.0"
   plugin_platform_interface:
     dependency: transitive
     description:
@@ -386,6 +504,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "6.5.4"
+  process:
+    dependency: transitive
+    description:
+      name: process
+      sha256: "4242ba3508d37e01808bdf71ad1d5bb93a8d671bf2e7450e6b1b353fb0808891"
+      url: "https://pub.dev"
+    source: hosted
+    version: "5.0.6"
   pub_semver:
     dependency: transitive
     description:
@@ -406,10 +532,34 @@ packages:
     dependency: transitive
     description:
       name: scene
-      sha256: "0a3758a7923701054886117b4a338928cc84ce71a638b4fe1a2fc52671052d27"
+      sha256: d32dcaf08e6f37043cf18176a139fe8f19c02fe288747d04caaf5e1ba43acf74
       url: "https://pub.dev"
     source: hosted
-    version: "0.4.2"
+    version: "0.5.0"
+  scene3d:
+    dependency: transitive
+    description:
+      name: scene3d
+      sha256: "358a720aad3960eabe18959f3185249ab458078c68b737e1f686c12c1ede4fb8"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.25.0"
+  scene_core:
+    dependency: transitive
+    description:
+      name: scene_core
+      sha256: "87c2e93cd1c5ec522740299d813172992e2d3c7c350bc0e8313e429be7583b4a"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.25.0"
+  scene_text:
+    dependency: transitive
+    description:
+      name: scene_text
+      sha256: "78e1b5233c3a2621c4b2bf945d303f10cd13ee359733b6a6744251d46ad650e5"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.0"
   sky_engine:
     dependency: transitive
     description: flutter
@@ -513,4 +663,4 @@ packages:
     version: "2.2.4"
 sdks:
   dart: ">=3.14.2 <4.0.0"
-  flutter: ">=3.47.0"
+  flutter: ">=3.47.6"

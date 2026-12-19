@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show Offset, Size;
 
-import 'package:flutter_scene/scene.dart' show Camera;
+import 'package:flutter_scene/scene.dart' show Camera, Size2D;
 import 'package:vector_math/vector_math.dart' as vm;
 
 /// The transform tool the gizmo currently edits.
@@ -119,8 +119,11 @@ GizmoGeometry computeGizmoGeometry({
     _safeNormalized(axisZ),
   ];
   const ids = [GizmoHandle.axisX, GizmoHandle.axisY, GizmoHandle.axisZ];
-  final pivotScreen = camera.worldToScreen(pivotWorld, viewportSize);
-  if (pivotScreen == null) {
+  final pivotProjection = camera.worldToScreen(
+    pivotWorld,
+    Size2D(viewportSize.width, viewportSize.height),
+  );
+  if (pivotProjection == null) {
     return GizmoGeometry(
       mode: mode,
       viewportSize: viewportSize,
@@ -129,14 +132,18 @@ GizmoGeometry computeGizmoGeometry({
       handleLengthPx: handlePx,
     );
   }
+  final pivotScreen = Offset(pivotProjection.x, pivotProjection.y);
 
   // Projected pixels per world unit and screen direction of each axis.
   final pxPerUnit = List<double>.filled(3, 0.0);
   final dirs = List<Offset?>.filled(3, null);
   for (var i = 0; i < 3; i++) {
-    final tipScreen =
-        camera.worldToScreen(pivotWorld + axes[i], viewportSize);
-    if (tipScreen == null) continue;
+    final tipProjection = camera.worldToScreen(
+      pivotWorld + axes[i],
+      Size2D(viewportSize.width, viewportSize.height),
+    );
+    if (tipProjection == null) continue;
+    final tipScreen = Offset(tipProjection.x, tipProjection.y);
     final delta = tipScreen - pivotScreen;
     final len = delta.distance;
     pxPerUnit[i] = len;
@@ -149,17 +156,19 @@ GizmoGeometry computeGizmoGeometry({
       final len = pxPerUnit[i];
       final dir = dirs[i];
       final collapsed = dir == null || len < kGizmoMinProjectedPx;
-      handles.add(GizmoHandleGeometry(
-        handle: ids[i],
-        axisIndex: i,
-        collapsed: collapsed,
-        start: pivotScreen,
-        end: collapsed ? pivotScreen : pivotScreen + dir * handlePx,
-        ring: const [],
-        axisWorld: axes[i].clone(),
-        projectedPxPerWorldUnit: len,
-        handleLengthPx: handlePx,
-      ));
+      handles.add(
+        GizmoHandleGeometry(
+          handle: ids[i],
+          axisIndex: i,
+          collapsed: collapsed,
+          start: pivotScreen,
+          end: collapsed ? pivotScreen : pivotScreen + dir * handlePx,
+          ring: const [],
+          axisWorld: axes[i].clone(),
+          projectedPxPerWorldUnit: len,
+          handleLengthPx: handlePx,
+        ),
+      );
     }
   } else {
     // Rotate: each axis gets a ring in the world plane perpendicular to it,
@@ -180,14 +189,19 @@ GizmoGeometry computeGizmoGeometry({
       var behindCamera = false;
       for (var s = 0; s <= kGizmoRingSegments; s++) {
         final theta = 2 * math.pi * s / kGizmoRingSegments;
-        final world = pivotWorld +
+        final world =
+            pivotWorld +
             u * (math.cos(theta) * radiusWorld) +
             v * (math.sin(theta) * radiusWorld);
-        final screen = camera.worldToScreen(world, viewportSize);
-        if (screen == null) {
+        final screenProjection = camera.worldToScreen(
+          world,
+          Size2D(viewportSize.width, viewportSize.height),
+        );
+        if (screenProjection == null) {
           behindCamera = true;
           break;
         }
+        final screen = Offset(screenProjection.x, screenProjection.y);
         ring.add(screen);
         minX = math.min(minX, screen.dx);
         maxX = math.max(maxX, screen.dx);
@@ -201,32 +215,36 @@ GizmoGeometry computeGizmoGeometry({
           collapsed = true;
         }
       }
-      handles.add(GizmoHandleGeometry(
-        handle: ids[i],
-        axisIndex: i,
-        collapsed: collapsed,
-        start: pivotScreen,
-        end: pivotScreen,
-        ring: collapsed ? const [] : ring,
-        axisWorld: axes[i].clone(),
-        projectedPxPerWorldUnit: pxPerUnit[i],
-        handleLengthPx: handlePx,
-      ));
+      handles.add(
+        GizmoHandleGeometry(
+          handle: ids[i],
+          axisIndex: i,
+          collapsed: collapsed,
+          start: pivotScreen,
+          end: pivotScreen,
+          ring: collapsed ? const [] : ring,
+          axisWorld: axes[i].clone(),
+          projectedPxPerWorldUnit: pxPerUnit[i],
+          handleLengthPx: handlePx,
+        ),
+      );
     }
   }
 
   if (mode == GizmoMode.scale) {
-    handles.add(GizmoHandleGeometry(
-      handle: GizmoHandle.uniform,
-      axisIndex: null,
-      collapsed: false,
-      start: pivotScreen,
-      end: pivotScreen,
-      ring: const [],
-      axisWorld: vm.Vector3.zero(),
-      projectedPxPerWorldUnit: 0,
-      handleLengthPx: handlePx,
-    ));
+    handles.add(
+      GizmoHandleGeometry(
+        handle: GizmoHandle.uniform,
+        axisIndex: null,
+        collapsed: false,
+        start: pivotScreen,
+        end: pivotScreen,
+        ring: const [],
+        axisWorld: vm.Vector3.zero(),
+        projectedPxPerWorldUnit: 0,
+        handleLengthPx: handlePx,
+      ),
+    );
   }
 
   return GizmoGeometry(
@@ -345,10 +363,7 @@ double projectPointerDeltaOnHandle(
 
 /// Converts a move-handle pointer delta into a world-space translation along
 /// the handle's axis: `axisWorld * (pixelDelta / projectedPxPerWorldUnit)`.
-vm.Vector3 moveDeltaForDrag(
-  GizmoHandleGeometry handle,
-  Offset pointerDelta,
-) {
+vm.Vector3 moveDeltaForDrag(GizmoHandleGeometry handle, Offset pointerDelta) {
   final pixelDelta = projectPointerDeltaOnHandle(handle, pointerDelta);
   final pxPerUnit = math.max(handle.projectedPxPerWorldUnit, 1e-3);
   return handle.axisWorld * (pixelDelta / pxPerUnit);
@@ -356,10 +371,7 @@ vm.Vector3 moveDeltaForDrag(
 
 /// Scale factor for a drag event: `1 + pixelDelta / projectedAxisLengthPx`,
 /// clamped to `[0.2, 5]` per event.
-double scaleFactorForDrag(
-  GizmoHandleGeometry handle,
-  Offset pointerDelta,
-) {
+double scaleFactorForDrag(GizmoHandleGeometry handle, Offset pointerDelta) {
   final pixelDelta = projectPointerDeltaOnHandle(handle, pointerDelta);
   final referencePx = math.max(handle.handleLengthPx, 1e-3);
   final factor = 1 + pixelDelta / referencePx;

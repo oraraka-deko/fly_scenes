@@ -57,7 +57,7 @@ class _NavGizmoBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final right = controller.right;
     final forward = controller.forward;
-    final up = forward.cross(right)..normalize();
+    final up = right.cross(forward)..normalize();
     return Tooltip(
       message: 'Click an axis to snap the view',
       child: GestureDetector(

@@ -1,15 +1,21 @@
 import 'package:flutter_scene/scene.dart';
+import 'package:flutter_scene/physics.dart' as physics;
+import 'package:flutter_scene_input/flutter_scene_input.dart';
+import 'package:flutter_scene_box3d/flutter_scene_box3d.dart';
 import 'package:material_ui/material_ui.dart' hide Animation;
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'package:file_selector/file_selector.dart';
 
 import '../character_material_fix.dart';
+import '../components/character_controller_component.dart';
+import '../components/rigid_body_component.dart';
 import '../controllers/animation_playback_controller.dart';
 import '../controllers/scene_selection.dart';
 import '../controllers/transform_editor_controller.dart';
 import '../controllers/viewport_camera_controller.dart';
 import '../model_file_loader.dart';
+import '../models/node_managing_model.dart';
 import '../viewport/editor_environment.dart';
 import '../viewport/hierarchy.dart';
 import '../widgets/animation_bar.dart';
@@ -41,6 +47,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
   final Scene _scene = Scene();
   final Map<Node, Node> _imports = {};
   final Set<Node> _groups = {};
+  final Map<Node, NodeManagingModel> _nodeManagingModels = {};
 
   late final Node _cameraNode;
   late final ViewportCameraController _cameraController;
@@ -51,8 +58,17 @@ class _CharacterScreenState extends State<CharacterScreen> {
   final ValueNotifier<int> _repaintTick = ValueNotifier<int>(0);
   bool _lightVisible = true;
   double _lightIntensity = 3;
+  bool _testRunning = false;
+  bool _testStarting = false;
+  bool _physicsBackendReady = false;
+  Future<void>? _physicsBackendInitialization;
+  physics.PhysicsWorld? _physicsWorld;
+  physics.RigidBody? _groundBody;
+  physics.Collider? _groundCollider;
 
   Node? _animationHost;
+  InputHost? _inputHost;
+  ContextEntry? _characterActionContext;
   TransformEditorController? _editor;
   Node? _ground;
   List<ModelAnimationEntry> _animations = const [];
@@ -82,9 +98,19 @@ class _CharacterScreenState extends State<CharacterScreen> {
   void dispose() {
     _selection.removeListener(_onSelection);
     _repaintTick.dispose();
+    _testRunning = false;
+    _setCharacterControllersRuntimeActive(false);
+    _stopPhysicsSimulation();
     _selection.dispose();
     _editor?.dispose();
     _playback.dispose();
+    _characterActionContext?.remove();
+    final inputHost = _inputHost;
+    if (inputHost != null) _scene.removeTickListener(inputHost);
+    for (final model in _nodeManagingModels.values) {
+      model.removeListener(_onManagedNodeChanged);
+      model.dispose();
+    }
     super.dispose();
   }
 
@@ -146,20 +172,6 @@ class _CharacterScreenState extends State<CharacterScreen> {
     _selection.setLocked(_ground!, true);
   }
 
-  void _ensureViewportEnvironment() {
-    final already = _environment.grid != null;
-    _environment.attach();
-    final grid = _environment.grid;
-    if (!already && grid != null) _lockTree(grid);
-  }
-
-  void _lockTree(Node node) {
-    _selection.setLocked(node, true);
-    for (final child in node.children) {
-      _lockTree(child);
-    }
-  }
-
   void _setLightVisible(bool visible) {
     final light = _scene.directionalLight;
     if (light == null) return;
@@ -179,7 +191,8 @@ class _CharacterScreenState extends State<CharacterScreen> {
     try {
       // Wait for engine resources, then load the packed model.
       await Scene.initializeStaticResources();
-      _ensureViewportEnvironment();
+      _attachInput();
+      _environment.attach();
       final model = await loadScene(kModelAsset);
       if (!mounted || generation != _loadGeneration) return;
       _mountModel(model, sourceName: kBundledModelName);
@@ -212,7 +225,8 @@ class _CharacterScreenState extends State<CharacterScreen> {
     });
     try {
       await Scene.initializeStaticResources();
-      _ensureViewportEnvironment();
+      _attachInput();
+      _environment.attach();
       final model = await loadModelFromPath(file.path);
       if (!mounted || generation != _loadGeneration) return;
       _mountModel(model, sourceName: file.name);
@@ -266,6 +280,15 @@ class _CharacterScreenState extends State<CharacterScreen> {
   }
 
   void _playAnimation(String label) {
+    final selectedNode = _selection.primary;
+    final characterController = selectedNode == null
+        ? null
+        : _characterControllerFor(selectedNode);
+    if (_testRunning &&
+        characterController?.enabled == true &&
+        characterController!.drivesAnimations) {
+      return;
+    }
     final model = _animationHost;
     if (model == null) return;
     ModelAnimationEntry? entry;
@@ -323,6 +346,10 @@ class _CharacterScreenState extends State<CharacterScreen> {
                 controller: _cameraController,
                 editor: _transformEditor,
                 onFrame: _frameModel,
+                isTestRunning: _testRunning,
+                isTestStarting: _testStarting,
+                canRunTest: _imports.isNotEmpty,
+                onToggleTest: _toggleTestMode,
               ),
             ),
           ),
@@ -330,7 +357,10 @@ class _CharacterScreenState extends State<CharacterScreen> {
             top: 188,
             right: 12,
             child: _PanelHitBox(
-              child: TransformPanel(controller: _transformEditor),
+              child: TransformPanel(
+                controller: _transformEditor,
+                nodeModel: _nodeManagingModelFor(_selection.primary),
+              ),
             ),
           ),
           Positioned(
@@ -406,35 +436,32 @@ class _CharacterScreenState extends State<CharacterScreen> {
   }
 
   Widget _buildViewport() {
-    return ViewportInput(
-      controller: _cameraController,
-      editor: _transformEditor,
-      camera: _camera,
-      viewportSize: _viewportSize,
-      repaint: _repaintTick,
-      onFrame: _frameModel,
-      onSelect: _selectAt,
-      child: SceneView(
-        _scene,
+    return InputListener(
+      child: ViewportInput(
+        controller: _cameraController,
+        editor: _transformEditor,
         camera: _camera,
-        onTick: (_, _) {
-          _environment.update(_camera, _viewportSize);
-          _repaintTick.value++;
-        },
+        viewportSize: _viewportSize,
+        repaint: _repaintTick,
+        onFrame: _frameModel,
+        onSelect: _selectAt,
+        child: SceneView(
+          _scene,
+          camera: _camera,
+          onTick: (_, _) {
+            _repaintTick.value++;
+          },
+        ),
       ),
     );
   }
 
   List<Node> _outlineRoots() {
     final roots = <Node>[_cameraNode];
-    final grid = _environment.grid;
-    if (grid != null) roots.add(grid);
     final ground = _ground;
     if (ground != null) roots.add(ground);
     for (final child in _scene.root.children) {
-      if (identical(child, _cameraNode) ||
-          identical(child, grid) ||
-          identical(child, ground)) {
+      if (identical(child, _cameraNode) || identical(child, ground)) {
         continue;
       }
       roots.add(child);
@@ -451,9 +478,171 @@ class _CharacterScreenState extends State<CharacterScreen> {
   }
 
   bool _isEditorNode(Node node) {
-    if (identical(node, _cameraNode) || identical(node, _ground)) return true;
-    final grid = _environment.grid;
-    return grid != null && isInSubtree(node, grid);
+    return identical(node, _cameraNode) || identical(node, _ground);
+  }
+
+  NodeManagingModel? _nodeManagingModelFor(Node? node) {
+    if (node == null) return null;
+    return _nodeManagingModels.putIfAbsent(node, () {
+      final model = NodeManagingModel(node)..addListener(_onManagedNodeChanged);
+      return model;
+    });
+  }
+
+  void _onManagedNodeChanged() {
+    _setCharacterControllersRuntimeActive(_testRunning);
+    _setRigidBodyComponentsPhysicsActive(_testRunning);
+    _syncAnimations();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _toggleTestMode() async {
+    if (_testStarting) return;
+    if (_testRunning) {
+      _testRunning = false;
+      _setCharacterControllersRuntimeActive(false);
+      _stopPhysicsSimulation();
+      _syncAnimations();
+      if (mounted) setState(() {});
+    } else {
+      setState(() => _testStarting = true);
+      try {
+        await _ensurePhysicsBackend();
+        if (!mounted) return;
+        _startPhysicsSimulation();
+        _setRigidBodyComponentsPhysicsActive(true);
+        _testRunning = true;
+        _error = null;
+        _setCharacterControllersRuntimeActive(true);
+        _syncAnimations();
+      } catch (error) {
+        _testRunning = false;
+        _setCharacterControllersRuntimeActive(false);
+        _stopPhysicsSimulation();
+        _error = 'Could not start physics test: $error';
+      } finally {
+        _testStarting = false;
+        if (mounted) setState(() {});
+      }
+    }
+  }
+
+  Future<void> _ensurePhysicsBackend() async {
+    if (_physicsBackendReady) return;
+    final initialization = _physicsBackendInitialization ??=
+        Box3dPhysicsWorld.ensureInitialized();
+    await initialization;
+    _physicsBackendReady = true;
+  }
+
+  void _startPhysicsSimulation() {
+    if (!_physicsBackendReady) {
+      throw StateError('The physics backend is not initialized');
+    }
+
+    final world = physics.PhysicsWorld(
+      Box3dPhysicsWorld(gravity: vm.Vector3(0, -9.81, 0)),
+    );
+    _physicsWorld = world;
+    var started = false;
+    try {
+      _scene.root.addComponent(world);
+      _attachGroundPhysics();
+      started = true;
+    } finally {
+      if (!started) _stopPhysicsSimulation();
+    }
+  }
+
+  void _attachGroundPhysics() {
+    final ground = _ground;
+    if (ground == null) throw StateError('The scene ground is unavailable');
+
+    final body = physics.RigidBody(type: physics.BodyType.fixed);
+    _groundBody = body;
+    ground.addComponent(body);
+
+    final collider = physics.Collider(
+      shape: physics.BoxShape(halfExtents: vm.Vector3(10, 0.05, 10)),
+      localPose: vm.Matrix4.translation(vm.Vector3(0, -0.05, 0)),
+    );
+    _groundCollider = collider;
+    ground.addComponent(collider);
+  }
+
+  void _stopPhysicsSimulation() {
+    _setRigidBodyComponentsPhysicsActive(false);
+    _removeGroundPhysics();
+
+    final world = _physicsWorld;
+    _physicsWorld = null;
+    if (world == null) return;
+    final wasMounted = world.isMounted;
+    if (world.isAttached) _scene.root.removeComponent(world);
+    if (!wasMounted) world.simulation.dispose();
+  }
+
+  void _removeGroundPhysics() {
+    final ground = _ground;
+    if (ground == null) return;
+    final collider = _groundCollider;
+    if (collider != null && collider.isAttached) {
+      ground.removeComponent(collider);
+    }
+    final body = _groundBody;
+    if (body != null && body.isAttached) ground.removeComponent(body);
+    _groundCollider = null;
+    _groundBody = null;
+  }
+
+  void _setRigidBodyComponentsPhysicsActive(bool active) {
+    void visit(Node node) {
+      for (final component in node.getComponents<RigidBodyComponent>()) {
+        component.setPhysicsActive(active);
+      }
+      for (final child in node.children) {
+        visit(child);
+      }
+    }
+
+    visit(_scene.root);
+  }
+
+  void _setCharacterControllersRuntimeActive(bool active) {
+    void visit(Node node) {
+      for (final component
+          in node.getComponents<CharacterControllerComponent>()) {
+        component.setRuntimeActive(active);
+      }
+      for (final child in node.children) {
+        visit(child);
+      }
+    }
+
+    visit(_scene.root);
+  }
+
+  CharacterControllerComponent? _characterControllerFor(Node node) {
+    for (Node? current = node; current != null; current = current.parent) {
+      final component = current.getComponent<CharacterControllerComponent>();
+      if (component?.enabled == true) return component;
+    }
+
+    CharacterControllerComponent? found;
+    void walk(Node current) {
+      if (found != null) return;
+      final component = current.getComponent<CharacterControllerComponent>();
+      if (component?.enabled == true) {
+        found = component;
+        return;
+      }
+      for (final child in current.children) {
+        walk(child);
+      }
+    }
+
+    walk(node);
+    return found;
   }
 
   bool _canRemove(Node node) => !_isEditorNode(node) && !node.isJoint;
@@ -508,7 +697,16 @@ class _CharacterScreenState extends State<CharacterScreen> {
     final primary = _selection.primary;
     if (primary == null) return;
     final host = _animationNodeFor(primary);
-    if (host == null || identical(host, _animationHost)) return;
+    if (host == null) return;
+    final characterController = _characterControllerFor(primary);
+    if (_testRunning && characterController?.drivesAnimations == true) {
+      _detachClip();
+      _animationHost = host;
+      _animations = const [];
+      _selectedAnimation = null;
+      return;
+    }
+    if (identical(host, _animationHost) && _animations.isNotEmpty) return;
     _detachClip();
     _animationHost = host;
     final animations = listModelAnimations(host);
@@ -519,6 +717,15 @@ class _CharacterScreenState extends State<CharacterScreen> {
       _attachClip(host, first.animation);
     } else {
       _selectedAnimation = null;
+    }
+  }
+
+  void _attachInput() {
+    if (_inputHost != null) return;
+    _inputHost = _scene.attachInput();
+    final player = InputSystem.instance.defaultPlayer;
+    if (!player.contexts.contains(DefaultActions.character)) {
+      _characterActionContext = player.contexts.push(DefaultActions.character);
     }
   }
 
@@ -533,7 +740,10 @@ class _CharacterScreenState extends State<CharacterScreen> {
 
   void _selectAt(Offset local, {required bool extend}) {
     if (_viewportSize.width <= 0 || _viewportSize.height <= 0) return;
-    final ray = _camera.screenPointToRay(local, _viewportSize);
+    final ray = _camera.screenPointToRay(
+      vm.Vector2(local.dx, local.dy),
+      Size2D(_viewportSize.width, _viewportSize.height),
+    );
     final hit = _scene.raycast(
       ray,
       where: (node) => !_selection.isLocked(node),
@@ -664,6 +874,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
   }
 
   void _forget(Node node) {
+    _nodeManagingModels.remove(node)?.dispose();
     _imports.remove(node);
     _groups.remove(node);
     for (final child in node.children) {

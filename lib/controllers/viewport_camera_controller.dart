@@ -100,7 +100,7 @@ class ViewportCameraController extends CameraController {
   vm.Vector3 get eye {
     final horizontal = math.cos(_pitch) * _distance;
     return _pivot +
-        vm.Vector3(-math.sin(_yaw), 0.0, -math.cos(_yaw)) * horizontal +
+        vm.Vector3(-math.sin(_yaw), 0.0, math.cos(_yaw)) * horizontal +
         vm.Vector3(0.0, math.sin(_pitch) * _distance, 0.0);
   }
 
@@ -108,11 +108,15 @@ class ViewportCameraController extends CameraController {
   vm.Vector3 get forward => _forwardFor(_yaw, _pitch);
 
   /// Unit horizontal direction pointing to the right of the view.
-  vm.Vector3 get right => vm.Vector3(0.0, 1.0, 0.0).cross(forward)..normalize();
+  vm.Vector3 get right => forward.cross(vm.Vector3(0.0, 1.0, 0.0))..normalize();
 
   vm.Vector3 _forwardFor(double yaw, double pitch) {
     final cp = math.cos(pitch);
-    return vm.Vector3(math.sin(yaw) * cp, -math.sin(pitch), math.cos(yaw) * cp);
+    return vm.Vector3(
+      math.sin(yaw) * cp,
+      -math.sin(pitch),
+      -math.cos(yaw) * cp,
+    );
   }
 
   /// Rotates the view around the pivot, keeping pivot and distance fixed.
@@ -136,8 +140,8 @@ class ViewportCameraController extends CameraController {
     final height = viewportSize.height > 0 ? viewportSize.height : 1.0;
     final worldPerPixel = 2 * _distance * math.tan(fovYRadians / 2) / height;
     final fwd = forward;
-    final rgt = vm.Vector3(0.0, 1.0, 0.0).cross(fwd)..normalize();
-    final up = fwd.cross(rgt)..normalize();
+    final rgt = fwd.cross(vm.Vector3(0.0, 1.0, 0.0))..normalize();
+    final up = rgt.cross(fwd)..normalize();
     final shift = rgt * (-dxPx * worldPerPixel) + up * (dyPx * worldPerPixel);
     _pivot += shift;
     final lookEye = _lookEye;
@@ -280,8 +284,8 @@ class ViewportCameraController extends CameraController {
       _yaw = 0;
     } else {
       _pitch = _clampPitchValue(math.asin(dir.y.clamp(-1.0, 1.0).toDouble()));
-      // The orbit stores the eye offset as (-sin yaw, -cos yaw) in XZ.
-      _yaw = math.atan2(-dir.x, -dir.z);
+      // The orbit stores the eye offset as (-sin yaw, cos yaw) in XZ.
+      _yaw = math.atan2(-dir.x, dir.z);
     }
     _looking = false;
     _lookEye = null;

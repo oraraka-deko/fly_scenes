@@ -6,7 +6,7 @@ import '../controllers/scene_selection.dart';
 import '../viewport/hierarchy.dart';
 import '../viewport/scene_outline.dart';
 
-/// Scene hierarchy: imported nodes plus the camera, grid, and ground.
+/// Scene hierarchy: imported nodes plus the camera and ground.
 class OutlinerPanel extends StatefulWidget {
   const OutlinerPanel({
     super.key,
