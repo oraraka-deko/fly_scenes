@@ -1,4 +1,6 @@
-import 'package:flutter_scene/scene.dart';
+import 'dart:io';
+
+import 'package:flutter_scene/scene.dart' hide Material;
 import 'package:flutter_scene/physics.dart' as physics;
 import 'package:flutter_scene_input/flutter_scene_input.dart';
 import 'package:flutter_scene_box3d/flutter_scene_box3d.dart';
@@ -6,6 +8,7 @@ import 'package:material_ui/material_ui.dart' hide Animation;
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'package:file_selector/file_selector.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../character_material_fix.dart';
 import '../components/character_controller_component.dart';
@@ -20,7 +23,6 @@ import '../viewport/editor_environment.dart';
 import '../viewport/hierarchy.dart';
 import '../widgets/animation_bar.dart';
 import '../widgets/nav_gizmo.dart';
-import '../widgets/open_model_bar.dart';
 import '../widgets/outliner_panel.dart';
 import '../widgets/transform_panel.dart';
 import '../widgets/view_toolbar.dart';
@@ -34,6 +36,10 @@ const XTypeGroup _kModelTypeGroup = XTypeGroup(
   extensions: ['glb', 'gltf'],
 );
 
+enum _StudioWindowSize { compact, medium, expanded }
+
+enum _InspectorSheet { none, inspector }
+
 /// Single-screen character viewer: scene viewport with a Unity-style camera,
 /// a transform gizmo on the model rig, and an animation bar.
 class CharacterScreen extends StatefulWidget {
@@ -44,6 +50,11 @@ class CharacterScreen extends StatefulWidget {
 }
 
 class _CharacterScreenState extends State<CharacterScreen> {
+  static const double _mediumBreakpoint = 720;
+  static const double _expandedBreakpoint = 1100;
+  static const double _hudGap = 12;
+  static const double _sidePanelMaxWidth = 300;
+
   final Scene _scene = Scene();
   final Map<Node, Node> _imports = {};
   final Set<Node> _groups = {};
@@ -56,6 +67,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
   late final SceneSelectionController _selection;
   late final EditorViewportEnvironment _environment;
   final ValueNotifier<int> _repaintTick = ValueNotifier<int>(0);
+
   bool _lightVisible = true;
   double _lightIntensity = 3;
   bool _testRunning = false;
@@ -74,12 +86,14 @@ class _CharacterScreenState extends State<CharacterScreen> {
   Node? _ground;
   List<ModelAnimationEntry> _animations = const [];
   String? _selectedAnimation;
-  String _sourceName = kBundledModelName;
   bool _loading = true;
   bool _opening = false;
   String? _error;
   int _loadGeneration = 0;
   Size _viewportSize = Size.zero;
+
+  _InspectorSheet _activeSheet = _InspectorSheet.none;
+  bool _showInspectorDesktop = true;
 
   static final double _fovY = 50 * vm.degrees2Radians;
 
@@ -116,7 +130,21 @@ class _CharacterScreenState extends State<CharacterScreen> {
       model.removeListener(_onManagedNodeChanged);
       model.dispose();
     }
+    _nodeManagingModels.clear();
     super.dispose();
+  }
+
+  _StudioWindowSize _windowSizeFor(double width) {
+    if (width >= _expandedBreakpoint) return _StudioWindowSize.expanded;
+    if (width >= _mediumBreakpoint) return _StudioWindowSize.medium;
+    return _StudioWindowSize.compact;
+  }
+
+  void _syncViewportSize(Size nextSize) {
+    if (!nextSize.width.isFinite || !nextSize.height.isFinite) return;
+    if (nextSize == _viewportSize) return;
+    _viewportSize = nextSize;
+    _cameraController.viewportSize = nextSize;
   }
 
   void _setupCamera() {
@@ -137,19 +165,16 @@ class _CharacterScreenState extends State<CharacterScreen> {
     _cameraNode.addComponent(_cameraController);
     _camera = cameraComponent.toCamera();
     _scene.add(_cameraNode);
-    // The orbit controller owns this transform every frame.
     _selection.setLocked(_cameraNode, true);
   }
 
   void _buildEnvironment() {
-    // Key light with shadows.
     _scene.directionalLight = DirectionalLight(
       direction: vm.Vector3(-0.4, -1.0, -0.3),
       intensity: _lightIntensity,
       castsShadow: true,
     );
 
-    // Polished showcase look.
     _scene.environmentSettings = EnvironmentSettings(
       toneMapping: ToneMappingMode.aces,
       exposure: 1.0,
@@ -163,8 +188,6 @@ class _CharacterScreenState extends State<CharacterScreen> {
       vignetteIntensity: 0.25,
     );
 
-    // Ground plane so shadows have something to land on. Placed at the
-    // character's feet once the model loads.
     _ground = Node(
       name: 'Ground',
       mesh: Mesh(
@@ -194,7 +217,6 @@ class _CharacterScreenState extends State<CharacterScreen> {
   Future<void> _loadCharacter() async {
     final generation = ++_loadGeneration;
     try {
-      // Wait for engine resources, then load the packed model.
       await Scene.initializeStaticResources();
       _attachInput();
       _environment.attach();
@@ -211,6 +233,8 @@ class _CharacterScreenState extends State<CharacterScreen> {
   }
 
   Future<void> _openModelFile() async {
+    final granted = await ensureStoragePermission();
+    if (!granted || !mounted) return;
     final file = await openFile(
       acceptedTypeGroups: const [_kModelTypeGroup],
       confirmButtonText: 'Open',
@@ -260,7 +284,6 @@ class _CharacterScreenState extends State<CharacterScreen> {
     _imports[wrapper] = model;
     _editor ??= TransformEditorController(wrapper);
     _editor!.isNodeLocked = _selection.isLocked;
-    _sourceName = sourceName;
     _selection.select(wrapper);
 
     final bounds = wrapper.combinedWorldBounds;
@@ -310,133 +333,322 @@ class _CharacterScreenState extends State<CharacterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final padding = media.padding;
+    final size = media.size;
+    final windowSize = _windowSizeFor(size.width);
+
     return Scaffold(
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final size = constraints.biggest;
-                if (size.width.isFinite && size.height.isFinite) {
-                  _viewportSize = size;
-                  _cameraController.viewportSize = size;
-                }
-                return _buildViewport();
-              },
-            ),
-          ),
-          // Overlay panels sit above the viewport input router and consume
-          // their own pointer and keyboard events.
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final viewportSize = constraints.biggest;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _syncViewportSize(viewportSize);
+          });
+
+          return Stack(
+            children: [
+              Positioned.fill(child: _buildViewport()),
+              if (windowSize == _StudioWindowSize.expanded)
+                _buildExpandedHud(padding, viewportSize)
+              else
+                _buildCompactOrMediumHud(padding, viewportSize, windowSize),
+              if (_imports.isNotEmpty && _error != null)
+                _buildErrorBanner(padding),
+              if (_imports.isEmpty && _error != null)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 460),
+                        child: Card(
+                          color: Colors.red.withValues(alpha: 0.9),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Text('Failed to load model:\n$_error'),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              else if (_imports.isEmpty && _loading)
+                const Positioned.fill(
+                  child: IgnorePointer(
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildExpandedHud(EdgeInsets padding, Size viewportSize) {
+    final left = padding.left + _hudGap;
+    final right = padding.right + _hudGap;
+    final top = padding.top + _hudGap;
+    final bottom = padding.bottom + _hudGap;
+    final availableHeight = (viewportSize.height - top - bottom).clamp(
+      0.0,
+      double.infinity,
+    );
+    final inspectorHeight = (availableHeight * 0.72)
+        .clamp(280.0, 560.0)
+        .toDouble();
+
+    return Stack(
+      children: [
+        if (_showInspectorDesktop)
           Positioned(
-            top: 12,
-            left: 12,
+            top: top,
+            left: left,
             child: _PanelHitBox(
-              child: OpenModelBar(
-                fileName: () {
-                  final name = _selection.primary?.name.trim() ?? '';
-                  return name.isEmpty ? _sourceName : name;
-                }(),
-                animationCount: _animations.length,
-                busy: _opening,
-                onOpen: _openModelFile,
-                error: _imports.isEmpty ? null : _error,
+              child: _buildInspectorPanel(
+                width: _sidePanelMaxWidth,
+                height: inspectorHeight,
               ),
             ),
           ),
-          Positioned(
-            top: 12,
-            right: 12,
-            child: _PanelHitBox(
-              child: ViewToolbar(
-                controller: _cameraController,
-                editor: _transformEditor,
-                onFrame: _frameModel,
-                isTestRunning: _testRunning,
-                isTestStarting: _testStarting,
-                canRunTest: _imports.isNotEmpty,
-                onToggleTest: _toggleTestMode,
-              ),
-            ),
-          ),
-          Positioned(
-            top: 188,
-            right: 12,
-            child: _PanelHitBox(
-              child: TransformPanel(
-                controller: _transformEditor,
-                nodeModel: _nodeManagingModelFor(_selection.primary),
-              ),
-            ),
-          ),
-          Positioned(
-            top: 64,
-            right: 16,
+        Positioned(
+          top: top,
+          right: right,
+          child: _PanelHitBox(
             child: NavGizmo(
               controller: _cameraController,
               repaint: _repaintTick,
             ),
           ),
-          Positioned(
-            top: 108,
-            left: 12,
-            bottom: 76,
+        ),
+        Positioned(
+          left: left,
+          right: right,
+          bottom: bottom,
+          child: Center(
             child: _PanelHitBox(
-              child: OutlinerPanel(
-                selection: _selection,
-                roots: _outlineRoots(),
-                groups: _groups,
-                models: _imports.keys.toSet(),
-                isProtected: _isEditorNode,
-                lightVisible: _lightVisible,
-                onLightVisible: _setLightVisible,
-                onAddGroup: _addGroup,
-                onDelete: _deleteSelected,
-                onRename: _renameNode,
-                onDeleteNode: (node) => _deleteNodes([node]),
-                onReparent: _reparent,
-              ),
-            ),
-          ),
-          Positioned(
-            left: 12,
-            right: 12,
-            bottom: 12,
-            child: SafeArea(
-              top: false,
-              child: _PanelHitBox(
-                child: AnimationBar(
-                  controller: _playback,
-                  animationNames: [
-                    for (final entry in _animations) entry.label,
-                  ],
-                  selectedAnimation: _selectedAnimation,
-                  onAnimationSelected: _playAnimation,
+              child: _buildViewToolbar(
+                inspectorOpen: _showInspectorDesktop,
+                onToggleInspector: () => setState(
+                  () => _showInspectorDesktop = !_showInspectorDesktop,
                 ),
               ),
             ),
           ),
-          if (_imports.isEmpty && _error != null)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Center(
-                  child: Card(
-                    color: Colors.red.withValues(alpha: 0.85),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text('Failed to load model:\n$_error'),
-                    ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCompactOrMediumHud(
+    EdgeInsets padding,
+    Size viewportSize,
+    _StudioWindowSize windowSize,
+  ) {
+    final left = padding.left + _hudGap;
+    final right = padding.right + _hudGap;
+    final top = padding.top + _hudGap;
+    final bottom = padding.bottom + _hudGap;
+    final isCompact = windowSize == _StudioWindowSize.compact;
+    final inspectorWidth = isCompact
+        ? viewportSize.width - left - right
+        : 360.0;
+    final inspectorHeight = (viewportSize.height * 0.48)
+        .clamp(240.0, 460.0)
+        .toDouble();
+
+    return Stack(
+      children: [
+        Positioned(
+          top: top,
+          right: right,
+          child: _PanelHitBox(
+            child: NavGizmo(
+              controller: _cameraController,
+              repaint: _repaintTick,
+            ),
+          ),
+        ),
+        if (_activeSheet == _InspectorSheet.inspector)
+          Positioned(
+            left: left,
+            right: isCompact ? right : null,
+            bottom: bottom + 52,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: inspectorWidth,
+                maxHeight: inspectorHeight + 44,
+              ),
+              child: _PanelHitBox(
+                child: Material(
+                  elevation: 6,
+                  borderRadius: BorderRadius.circular(12),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    children: [
+                      _SheetHeader(
+                        title: 'Scene',
+                        onClose: () =>
+                            setState(() => _activeSheet = _InspectorSheet.none),
+                      ),
+                      Expanded(
+                        child: _buildInspectorPanel(
+                          width: inspectorWidth,
+                          height: inspectorHeight,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-            )
-          else if (_imports.isEmpty && _loading)
-            const Positioned.fill(
-              child: IgnorePointer(
-                child: Center(child: CircularProgressIndicator()),
+            ),
+          ),
+        Positioned(
+          left: left,
+          right: right,
+          bottom: bottom,
+          child: Center(
+            child: _PanelHitBox(
+              child: _buildViewToolbar(
+                inspectorOpen: _activeSheet == _InspectorSheet.inspector,
+                onToggleInspector: () => setState(() {
+                  _activeSheet = _activeSheet == _InspectorSheet.inspector
+                      ? _InspectorSheet.none
+                      : _InspectorSheet.inspector;
+                }),
               ),
             ),
-        ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildErrorBanner(EdgeInsets padding) {
+    return Positioned(
+      top: padding.top + _hudGap + 56,
+      left: padding.left + _hudGap,
+      right: padding.right + _hudGap,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: _PanelHitBox(
+            child: Material(
+              color: Colors.red.shade800,
+              borderRadius: BorderRadius.circular(10),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.error_outline, color: Colors.white),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _error!,
+                        style: const TextStyle(color: Colors.white),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close, color: Colors.white),
+                      onPressed: () => setState(() => _error = null),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
+    );
+  }
+
+  Widget _buildViewToolbar({
+    required bool inspectorOpen,
+    required VoidCallback onToggleInspector,
+  }) {
+    return ViewToolbar(
+      controller: _cameraController,
+      editor: _transformEditor,
+      onFrame: _frameModel,
+      isTestRunning: _testRunning,
+      isTestStarting: _testStarting,
+      canRunTest: _imports.isNotEmpty,
+      onToggleTest: _toggleTestMode,
+      inspectorOpen: inspectorOpen,
+      onToggleInspector: onToggleInspector,
+    );
+  }
+
+  Widget _buildInspectorPanel({required double width, required double height}) {
+    final hasAnimations = _animations.isNotEmpty;
+    final animationNames = [for (final entry in _animations) entry.label];
+    final tabs = <Widget>[
+      const Tab(text: 'Hierarchy'),
+      const Tab(text: 'Inspector'),
+      if (hasAnimations) const Tab(text: 'Animations'),
+    ];
+    final pages = <Widget>[
+      _buildOutlinerPanel(embedded: true),
+      _buildTransformPanel(embedded: true),
+      if (hasAnimations)
+        AnimationExplorer(
+          controller: _playback,
+          animationNames: animationNames,
+          selectedAnimation: _selectedAnimation,
+          onAnimationSelected: _playAnimation,
+          embedded: true,
+        ),
+    ];
+
+    return Card(
+      elevation: 6,
+      child: SizedBox(
+        width: width,
+        height: height,
+        child: DefaultTabController(
+          key: ValueKey('inspector-tabs-$hasAnimations'),
+          length: tabs.length,
+          child: Column(
+            children: [
+              TabBar(labelStyle: const TextStyle(fontSize: 11), tabs: tabs),
+              Expanded(child: TabBarView(children: pages)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTransformPanel({bool embedded = false}) {
+    return TransformPanel(
+      controller: _transformEditor,
+      nodeModel: _nodeManagingModelFor(_selection.primary),
+      embedded: embedded,
+    );
+  }
+
+  Widget _buildOutlinerPanel({bool embedded = false}) {
+    return OutlinerPanel(
+      selection: _selection,
+      roots: _outlineRoots(),
+      groups: _groups,
+      models: _imports.keys.toSet(),
+      isProtected: _isEditorNode,
+      lightVisible: _lightVisible,
+      onLightVisible: _setLightVisible,
+      onAddGroup: _addGroup,
+      onCreate: _createOutlinerItem,
+      openingModel: _opening,
+      onDelete: _deleteSelected,
+      onRename: _renameNode,
+      onDeleteNode: (node) => _deleteNodes([node]),
+      onReparent: _reparent,
+      embedded: embedded,
     );
   }
 
@@ -563,6 +775,26 @@ class _CharacterScreenState extends State<CharacterScreen> {
     }
   }
 
+  Future<bool> ensureStoragePermission() async {
+    if (!Platform.isAndroid) return true;
+
+    // Android 11+ (API 30+): request All Files Access if your app needs direct paths.
+    var manageStatus = await Permission.manageExternalStorage.status;
+    if (manageStatus.isGranted) return true;
+
+    manageStatus = await Permission.manageExternalStorage.request();
+    if (manageStatus.isGranted) return true;
+
+    // Fallback for Android 10 and lower.
+    final storageStatus = await Permission.storage.request();
+    if (storageStatus.isGranted) return true;
+
+    if (manageStatus.isPermanentlyDenied || storageStatus.isPermanentlyDenied) {
+      await openAppSettings();
+    }
+    return false;
+  }
+
   void _attachGroundPhysics() {
     final ground = _ground;
     if (ground == null) throw StateError('The scene ground is unavailable');
@@ -637,11 +869,11 @@ class _CharacterScreenState extends State<CharacterScreen> {
       _rigidBodyPreviews.remove(entry.key);
     }
     for (final component in visibleComponents) {
-      final preview = _rigidBodyPreviews.putIfAbsent(
-        component,
-        () => _createRigidBodyPreview(component),
-      );
-      if (preview.parent == null) _scene.root.add(preview);
+      final previous = _rigidBodyPreviews.remove(component);
+      previous?.parent?.remove(previous);
+      final preview = _createRigidBodyPreview(component);
+      _rigidBodyPreviews[component] = preview;
+      _scene.root.add(preview);
       _updateRigidBodyPreviewTransform(component, preview);
     }
   }
@@ -658,9 +890,23 @@ class _CharacterScreenState extends State<CharacterScreen> {
       ..displayReferred = true
       ..depthLayer = 1
       ..baseColorFactor = vm.Vector4(0.1, 0.65, 1, 0.5);
+    final halfExtents = component.halfExtents;
+    final geometry = switch (component.colliderShape) {
+      RigidBodyColliderShape.box => CuboidGeometry(
+        vm.Vector3(halfExtents.x * 2, halfExtents.y * 2, halfExtents.z * 2),
+      ),
+      RigidBodyColliderShape.sphere => SphereGeometry(radius: component.radius),
+      RigidBodyColliderShape.capsule => CapsuleGeometry(
+        radius: component.radius,
+        height: component.halfHeight * 2,
+      ),
+      RigidBodyColliderShape.customMesh => MeshGeometry.fromMeshData(
+        component.colliderMeshData,
+      ),
+    };
     return Node(
       name: '${component.node.name} Collider Preview',
-      mesh: Mesh(CuboidGeometry(vm.Vector3.all(1)), material),
+      mesh: Mesh(geometry, material),
     )..raycastable = false;
   }
 
@@ -674,14 +920,8 @@ class _CharacterScreenState extends State<CharacterScreen> {
       vm.Quaternion.fromRotation(ownerTransform.getRotation()),
       vm.Vector3.all(1),
     );
-    final halfExtents = component.halfExtents;
     preview.globalTransform = bodyPose
-      ..multiply(vm.Matrix4.translation(component.colliderCenter))
-      ..multiply(
-        vm.Matrix4.diagonal3(
-          vm.Vector3(halfExtents.x * 2, halfExtents.y * 2, halfExtents.z * 2),
-        ),
-      );
+      ..multiply(vm.Matrix4.translation(component.colliderCenter));
   }
 
   void _setCharacterControllersRuntimeActive(bool active) {
@@ -771,9 +1011,21 @@ class _CharacterScreenState extends State<CharacterScreen> {
 
   void _syncAnimations() {
     final primary = _selection.primary;
-    if (primary == null) return;
+    if (primary == null) {
+      _detachClip();
+      _animationHost = null;
+      _animations = const [];
+      _selectedAnimation = null;
+      return;
+    }
     final host = _animationNodeFor(primary);
-    if (host == null) return;
+    if (host == null) {
+      _detachClip();
+      _animationHost = null;
+      _animations = const [];
+      _selectedAnimation = null;
+      return;
+    }
     final characterController = _characterControllerFor(primary);
     if (_testRunning && characterController?.drivesAnimations == true) {
       _detachClip();
@@ -858,16 +1110,20 @@ class _CharacterScreenState extends State<CharacterScreen> {
     return uniqueNodeName(desired, names);
   }
 
-  void _addGroup() {
+  Node? _creationParentForSelection() {
     final primary = _selection.primary;
-    Node? parent;
     if (primary != null &&
         !_isEditorNode(primary) &&
         !primary.isJoint &&
         !_isEditorNode(_editableNode(primary))) {
-      parent = _editableNode(primary);
-      if (parent.isJoint) parent = null;
+      final parent = _editableNode(primary);
+      if (!parent.isJoint) return parent;
     }
+    return null;
+  }
+
+  void _addGroup() {
+    final parent = _creationParentForSelection();
     final group = Node(name: _uniqueName('Group'));
     _groups.add(group);
     if (parent == null) {
@@ -876,6 +1132,61 @@ class _CharacterScreenState extends State<CharacterScreen> {
       parent.add(group);
     }
     _selection.select(group);
+  }
+
+  void _createOutlinerItem(OutlinerCreateAction action) {
+    if (action == OutlinerCreateAction.empty) {
+      _addGroup();
+      return;
+    }
+    if (action == OutlinerCreateAction.openModel) {
+      _openModelFile();
+      return;
+    }
+
+    final node = switch (action) {
+      OutlinerCreateAction.cube => Node(
+        name: _uniqueName('Cube'),
+        mesh: Mesh(
+          CuboidGeometry(vm.Vector3.all(1)),
+          PhysicallyBasedMaterial(),
+        ),
+      ),
+      OutlinerCreateAction.sphere => Node(
+        name: _uniqueName('Sphere'),
+        mesh: Mesh(SphereGeometry(), PhysicallyBasedMaterial()),
+      ),
+      OutlinerCreateAction.cylinder => Node(
+        name: _uniqueName('Cylinder'),
+        mesh: Mesh(CylinderGeometry(), PhysicallyBasedMaterial()),
+      ),
+      OutlinerCreateAction.plane => Node(
+        name: _uniqueName('Plane'),
+        mesh: Mesh(PlaneGeometry(), PhysicallyBasedMaterial()),
+      ),
+      OutlinerCreateAction.pointLight => Node(
+        name: _uniqueName('Point Light'),
+      )..addComponent(PointLightComponent(PointLight(intensity: 10, range: 8))),
+      OutlinerCreateAction.camera =>
+        Node(name: _uniqueName('Camera'))
+          ..addComponent(CameraComponent(projection: PerspectiveProjection()))
+          ..position = vm.Vector3(0, 1.5, 5),
+      OutlinerCreateAction.empty || OutlinerCreateAction.openModel =>
+        throw StateError('Handled before creating scene objects'),
+    };
+    final parent = switch (action) {
+      OutlinerCreateAction.cube ||
+      OutlinerCreateAction.sphere ||
+      OutlinerCreateAction.cylinder ||
+      OutlinerCreateAction.plane => _creationParentForSelection(),
+      _ => null,
+    };
+    if (parent == null) {
+      _scene.add(node);
+    } else {
+      parent.add(node);
+    }
+    _selection.select(node);
   }
 
   Future<void> _renameNode(Node node) async {
@@ -951,10 +1262,14 @@ class _CharacterScreenState extends State<CharacterScreen> {
   }
 
   void _forget(Node node) {
-    _nodeManagingModels.remove(node)?.dispose();
+    final model = _nodeManagingModels.remove(node);
+    if (model != null) {
+      model.removeListener(_onManagedNodeChanged);
+      model.dispose();
+    }
     _imports.remove(node);
     _groups.remove(node);
-    for (final child in node.children) {
+    for (final child in List<Node>.from(node.children)) {
       _forget(child);
     }
   }
@@ -969,6 +1284,32 @@ class _CharacterScreenState extends State<CharacterScreen> {
       isProtected: _isEditorNode,
     );
     if (moved) setState(() {});
+  }
+}
+
+class _SheetHeader extends StatelessWidget {
+  const _SheetHeader({required this.title, required this.onClose});
+
+  final String title;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(title, style: Theme.of(context).textTheme.titleSmall),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.close),
+            onPressed: onClose,
+          ),
+        ],
+      ),
+    );
   }
 }
 

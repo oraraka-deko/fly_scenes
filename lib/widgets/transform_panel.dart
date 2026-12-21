@@ -12,71 +12,73 @@ import '../models/node_managing_model.dart';
 
 /// Compact right-side inspector for transforms and node components.
 class TransformPanel extends StatelessWidget {
-  const TransformPanel({super.key, required this.controller, this.nodeModel});
+  const TransformPanel({
+    super.key,
+    required this.controller,
+    this.nodeModel,
+    this.embedded = false,
+  });
 
   final TransformEditorController? controller;
   final NodeManagingModel? nodeModel;
+  final bool embedded;
 
   @override
   Widget build(BuildContext context) {
     final c = controller;
     final model = nodeModel;
     if (c == null && model == null) {
-      return const _PanelCard(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Transform', style: TextStyle(fontWeight: FontWeight.w600)),
-            SizedBox(height: 8),
-            Text(
-              'No model',
-              key: ValueKey('transform-disabled'),
-              style: TextStyle(color: Colors.white54, fontSize: 12),
-            ),
-          ],
-        ),
+      const contents = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Transform', style: TextStyle(fontWeight: FontWeight.w600)),
+          SizedBox(height: 8),
+          Text(
+            'No model',
+            key: ValueKey('transform-disabled'),
+            style: TextStyle(color: Colors.white54, fontSize: 12),
+          ),
+        ],
       );
+      return embedded ? contents : const _PanelCard(child: contents);
     }
-    return _PanelCard(
-      child: DefaultTabController(
-        length: 2,
-        child: SizedBox(
-          height: 340,
-          child: Column(
-            children: [
-              const TabBar(
-                labelStyle: TextStyle(fontSize: 11),
-                tabs: [
-                  Tab(text: 'Transform'),
-                  Tab(text: 'Components'),
-                ],
-              ),
-              Expanded(
-                child: TabBarView(
-                  children: [
-                    if (c == null)
-                      const Center(
-                        child: Text(
-                          'No transform available',
-                          key: ValueKey('transform-disabled'),
-                          style: TextStyle(color: Colors.white54, fontSize: 12),
-                        ),
-                      )
-                    else
-                      ListenableBuilder(
-                        listenable: c,
-                        builder: (context, _) => _TransformContents(c),
-                      ),
-                    _ComponentsContents(model: model),
-                  ],
-                ),
-              ),
+    final tabs = DefaultTabController(
+      length: 2,
+      child: Column(
+        children: [
+          const TabBar(
+            labelStyle: TextStyle(fontSize: 11),
+            tabs: [
+              Tab(text: 'Transform'),
+              Tab(text: 'Components'),
             ],
           ),
-        ),
+          Expanded(
+            child: TabBarView(
+              children: [
+                if (c == null)
+                  const Center(
+                    child: Text(
+                      'No transform available',
+                      key: ValueKey('transform-disabled'),
+                      style: TextStyle(color: Colors.white54, fontSize: 12),
+                    ),
+                  )
+                else
+                  ListenableBuilder(
+                    listenable: c,
+                    builder: (context, _) => _TransformContents(c),
+                  ),
+                _ComponentsContents(model: model),
+              ],
+            ),
+          ),
+        ],
       ),
     );
+    if (embedded) return tabs;
+    return _PanelCard(child: SizedBox(height: 340, child: tabs));
   }
 }
 
@@ -444,11 +446,172 @@ class _RigidBodySettings extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        const _InspectorGroupLabel('BOX COLLIDER'),
+        const _InspectorGroupLabel('COLLIDER'),
+        Row(
+          children: [
+            const SizedBox(
+              width: 76,
+              child: Text('Shape', style: TextStyle(fontSize: 11)),
+            ),
+            Expanded(
+              child: Container(
+                height: 30,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(
+                    color: Theme.of(context).dividerColor
+                        .withValues(alpha: 0.55),
+                  ),
+                ),
+                child: DropdownButton<RigidBodyColliderShape>(
+                  key: const ValueKey('rigid-body-collider-shape'),
+                  value: controller.colliderShape,
+                  isExpanded: true,
+                  underline: const SizedBox.shrink(),
+                  iconSize: 16,
+                  style: const TextStyle(fontSize: 11),
+                  items: [
+                    const DropdownMenuItem(
+                      value: RigidBodyColliderShape.box,
+                      child: Text('Box'),
+                    ),
+                    const DropdownMenuItem(
+                      value: RigidBodyColliderShape.sphere,
+                      child: Text('Sphere'),
+                    ),
+                    const DropdownMenuItem(
+                      value: RigidBodyColliderShape.capsule,
+                      child: Text('Capsule'),
+                    ),
+                    DropdownMenuItem(
+                      value: RigidBodyColliderShape.customMesh,
+                      enabled: controller.node.meshNodes.isNotEmpty,
+                      child: Text('Custom mesh'),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    if (value == null) return;
+                    model.updateComponent(
+                      controller,
+                      () => controller.colliderShape = value,
+                    );
+                  },
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        if (controller.colliderShape == RigidBodyColliderShape.box) ...[
+          const Padding(
+            padding: EdgeInsets.only(bottom: 3),
+            child: Text(
+              'Half extents',
+              style: TextStyle(fontSize: 11, color: Colors.white70),
+            ),
+          ),
+          Row(
+            children: [
+              for (final (axis, label) in [(0, 'X'), (1, 'Y'), (2, 'Z')]) ...[
+                if (axis > 0) const SizedBox(width: 4),
+                Expanded(
+                  child: _InspectorNumberField(
+                    keyName: 'rigid-body-half-extent-$axis',
+                    axis: label,
+                    value: controller.halfExtents[axis],
+                    min: 0.05,
+                    max: 10,
+                    onChanged: (value) => model.updateComponent(controller, () {
+                      final extents = controller.halfExtents;
+                      extents[axis] = value;
+                      controller.halfExtents = extents;
+                    }),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ] else if (controller.colliderShape ==
+            RigidBodyColliderShape.customMesh) ...[
+          const Padding(
+            padding: EdgeInsets.only(bottom: 3),
+            child: Text(
+              'Mesh scale',
+              style: TextStyle(fontSize: 11, color: Colors.white70),
+            ),
+          ),
+          Row(
+            children: [
+              for (final (axis, label) in [(0, 'X'), (1, 'Y'), (2, 'Z')]) ...[
+                if (axis > 0) const SizedBox(width: 4),
+                Expanded(
+                  child: _InspectorNumberField(
+                    keyName: 'rigid-body-mesh-scale-$axis',
+                    axis: label,
+                    value: controller.meshScale[axis],
+                    min: 0.05,
+                    max: 10,
+                    onChanged: (value) => model.updateComponent(controller, () {
+                      final scale = controller.meshScale;
+                      scale[axis] = value;
+                      controller.meshScale = scale;
+                    }),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ] else ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 3),
+            child: Text(
+              controller.colliderShape == RigidBodyColliderShape.sphere
+                  ? 'Radius'
+                  : 'Radius and half height',
+              style: const TextStyle(fontSize: 11, color: Colors.white70),
+            ),
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: _InspectorNumberField(
+                  keyName: 'rigid-body-radius',
+                  axis: 'R',
+                  value: controller.radius,
+                  min: 0.05,
+                  max: 10,
+                  onChanged: (value) => model.updateComponent(
+                    controller,
+                    () => controller.radius = value,
+                  ),
+                ),
+              ),
+              if (controller.colliderShape ==
+                  RigidBodyColliderShape.capsule) ...[
+                const SizedBox(width: 4),
+                Expanded(
+                  child: _InspectorNumberField(
+                    keyName: 'rigid-body-half-height',
+                    axis: 'H',
+                    value: controller.halfHeight,
+                    min: 0.05,
+                    max: 10,
+                    onChanged: (value) => model.updateComponent(
+                      controller,
+                      () => controller.halfHeight = value,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
         const Padding(
-          padding: EdgeInsets.only(bottom: 3),
+          padding: EdgeInsets.only(top: 5, bottom: 3),
           child: Text(
-            'Half extents',
+            'Position offset (local)',
             style: TextStyle(fontSize: 11, color: Colors.white70),
           ),
         ),
@@ -458,15 +621,16 @@ class _RigidBodySettings extends StatelessWidget {
               if (axis > 0) const SizedBox(width: 4),
               Expanded(
                 child: _InspectorNumberField(
-                  keyName: 'rigid-body-half-extent-$axis',
+                  keyName: 'rigid-body-center-$axis',
                   axis: label,
-                  value: controller.halfExtents[axis],
-                  min: 0.05,
+                  value: controller.colliderCenter[axis],
+                  min: -10,
                   max: 10,
+                  signed: true,
                   onChanged: (value) => model.updateComponent(controller, () {
-                    final extents = controller.halfExtents;
-                    extents[axis] = value;
-                    controller.halfExtents = extents;
+                    final center = controller.colliderCenter;
+                    center[axis] = value;
+                    controller.colliderCenter = center;
                   }),
                 ),
               ),
@@ -482,8 +646,10 @@ class _RigidBodySettings extends StatelessWidget {
             () => controller.previewCollider = enabled,
           ),
         ),
-        const Text(
-          'Collider size starts from node bounds.',
+        Text(
+          controller.colliderShape == RigidBodyColliderShape.customMesh
+              ? 'Dynamic mesh colliders use a convex hull.'
+              : 'Collider size starts from node bounds.',
           style: TextStyle(color: Colors.white54, fontSize: 10),
         ),
       ],
@@ -567,6 +733,7 @@ class _InspectorNumberField extends StatelessWidget {
     required this.value,
     required this.min,
     required this.max,
+    this.signed = false,
     required this.onChanged,
   });
 
@@ -575,6 +742,7 @@ class _InspectorNumberField extends StatelessWidget {
   final double value;
   final double min;
   final double max;
+  final bool signed;
   final ValueChanged<double> onChanged;
 
   @override
@@ -583,7 +751,10 @@ class _InspectorNumberField extends StatelessWidget {
       key: ValueKey(keyName),
       initialValue: value.toStringAsFixed(2),
       textAlign: TextAlign.center,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      keyboardType: TextInputType.numberWithOptions(
+        decimal: true,
+        signed: signed,
+      ),
       textInputAction: TextInputAction.done,
       style: const TextStyle(fontSize: 10),
       decoration: InputDecoration(

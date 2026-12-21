@@ -1,7 +1,9 @@
 // ignore_for_file: invalid_use_of_internal_member
 
+import 'dart:typed_data';
+
 import 'package:flutter_scene/physics.dart' as physics;
-import 'package:flutter_scene/scene.dart' show Node;
+import 'package:flutter_scene/scene.dart' show MeshData, Node;
 import 'package:flutter_scene_box3d/flutter_scene_box3d.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart' as vm;
@@ -21,6 +23,8 @@ void main() {
     expect(component.bodyType, physics.BodyType.dynamic_);
     expect(component.halfExtents, vm.Vector3(2, 1, 4.5));
     expect(component.colliderCenter, vm.Vector3(2, 1, 4.5));
+    expect(component.radius, 1);
+    expect(component.halfHeight, 0.05);
   });
 
   test('physics bodies and colliders exist only while physics is active', () {
@@ -51,6 +55,27 @@ void main() {
       vm.Vector3(1, 2, 3),
     );
 
+    component.colliderCenter = vm.Vector3(-1, 0.5, 2);
+    expect(collider.localPose.getTranslation(), vm.Vector3(-1, 0.5, 2));
+
+    component.colliderShape = RigidBodyColliderShape.sphere;
+    component.radius = 0.75;
+    expect((collider.shape as physics.SphereShape).radius, 0.75);
+    component.radius = 1;
+    expect((collider.shape as physics.SphereShape).radius, 1);
+
+    component.colliderShape = RigidBodyColliderShape.capsule;
+    component.halfHeight = 1.25;
+    final capsule = collider.shape as physics.CapsuleShape;
+    expect(capsule.radius, 1);
+    expect(capsule.halfHeight, 1.25);
+
+    final clone = component.cloneFor(Node())! as RigidBodyComponent;
+    expect(clone.colliderShape, RigidBodyColliderShape.capsule);
+    expect(clone.colliderCenter, vm.Vector3(-1, 0.5, 2));
+    expect(clone.radius, 1);
+    expect(clone.halfHeight, 1.25);
+
     for (final managedComponent
         in node.getComponents<RigidBodyComponent>().toList()) {
       managedComponent.setPhysicsActive(false);
@@ -58,6 +83,40 @@ void main() {
     expect(node.getComponent<physics.RigidBody>(), isNull);
     expect(node.getComponents<physics.Collider>(), isEmpty);
 
+    node.removeComponent(component);
+  });
+
+  test('custom mesh colliders use the scaled model convex hull', () {
+    final node = _NodeWithMeshData();
+    final component = RigidBodyComponent(
+      colliderShape: RigidBodyColliderShape.customMesh,
+      meshScale: vm.Vector3(1, 2, 1),
+    )..setPhysicsActive(true);
+    node.addComponent(component);
+
+    final collider = node.getComponent<physics.Collider>()!;
+    var hull = collider.shape as physics.ConvexHullShape;
+    var yValues = [
+      for (var index = 1; index < hull.points.length; index += 3)
+        hull.points[index],
+    ];
+    expect(yValues.reduce((a, b) => a < b ? a : b), -4);
+    expect(yValues.reduce((a, b) => a > b ? a : b), 4);
+
+    component.meshScale = vm.Vector3.all(1);
+    hull = collider.shape as physics.ConvexHullShape;
+    yValues = [
+      for (var index = 1; index < hull.points.length; index += 3)
+        hull.points[index],
+    ];
+    expect(yValues.reduce((a, b) => a < b ? a : b), -2);
+    expect(yValues.reduce((a, b) => a > b ? a : b), 2);
+
+    final clone = component.cloneFor(Node())! as RigidBodyComponent;
+    expect(clone.colliderShape, RigidBodyColliderShape.customMesh);
+    expect(clone.meshScale, vm.Vector3.all(1));
+
+    component.setPhysicsActive(false);
     node.removeComponent(component);
   });
 
@@ -111,4 +170,32 @@ final class _NodeWithBounds extends Node {
 
   @override
   vm.Aabb3? get combinedLocalBounds => bounds;
+}
+
+final class _NodeWithMeshData extends Node {
+  @override
+  Iterable<Node> get meshNodes => [this];
+
+  @override
+  MeshData extractMeshData({vm.Matrix4? transform}) {
+    final data = MeshData(
+      positions: Float32List.fromList([
+        -1,
+        -2,
+        -3,
+        1,
+        -2,
+        -3,
+        0,
+        2,
+        -3,
+        0,
+        0,
+        3,
+      ]),
+      vertexCount: 4,
+      indices: [0, 1, 2, 0, 3, 1, 0, 2, 3, 1, 3, 2],
+    );
+    return transform == null ? data : data.transformed(transform);
+  }
 }

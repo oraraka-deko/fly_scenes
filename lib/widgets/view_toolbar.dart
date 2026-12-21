@@ -4,8 +4,6 @@ import '../controllers/transform_editor_controller.dart';
 import '../controllers/viewport_camera_controller.dart';
 import '../gizmo/gizmo.dart';
 
-/// Top-right toolbar for the scene test, framing, view reset, and transform
-/// tools (W/E/R).
 class ViewToolbar extends StatelessWidget {
   const ViewToolbar({
     super.key,
@@ -16,6 +14,8 @@ class ViewToolbar extends StatelessWidget {
     required this.isTestStarting,
     required this.canRunTest,
     required this.onToggleTest,
+    required this.inspectorOpen,
+    required this.onToggleInspector,
   });
 
   final ViewportCameraController controller;
@@ -25,6 +25,8 @@ class ViewToolbar extends StatelessWidget {
   final bool isTestStarting;
   final bool canRunTest;
   final VoidCallback onToggleTest;
+  final bool inspectorOpen;
+  final VoidCallback onToggleInspector;
 
   @override
   Widget build(BuildContext context) {
@@ -42,69 +44,83 @@ class ViewToolbar extends StatelessWidget {
     return Card(
       elevation: 6,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        child: Wrap(
+          spacing: 2,
+          runSpacing: 2,
+          alignment: WrapAlignment.center,
           children: [
-            _barButton(
-              key: const ValueKey('view-frame'),
-              label: 'Frame (F)',
-              tooltip: 'Frame the model (F)',
-              onPressed: onFrame,
-            ),
-            const SizedBox(width: 6),
-            _barButton(
-              key: const ValueKey('view-reset'),
-              label: 'Reset View',
-              tooltip: 'Reset the view to the initial framed pose',
-              onPressed: controller.resetView,
-            ),
-            const SizedBox(width: 6),
-            _barButton(
-              key: const ValueKey('view-run-test'),
-              label: isTestRunning
-                  ? 'Stop Test'
-                  : isTestStarting
-                  ? 'Preparing...'
-                  : 'Run Test',
-              tooltip: isTestRunning
-                  ? 'Stop the scene test'
-                  : 'Run the physics and character controller test',
-              onPressed: isTestStarting
-                  ? null
-                  : canRunTest || isTestRunning
-                  ? onToggleTest
-                  : null,
-            ),
-            const SizedBox(width: 10),
-            _toolButton(
+            _button(
               key: const ValueKey('view-tool-move'),
-              label: 'Move (W)',
-              tooltip: 'Move tool (W)',
+              tooltip: 'Move (W)',
+              icon: Icons.open_with,
               selected: editor?.mode == GizmoMode.move,
               onPressed: editor == null
                   ? null
                   : () => editor.mode = GizmoMode.move,
             ),
-            const SizedBox(width: 4),
-            _toolButton(
+            _button(
               key: const ValueKey('view-tool-rotate'),
-              label: 'Rotate (E)',
-              tooltip: 'Rotate tool (E)',
+              tooltip: 'Rotate (E)',
+              icon: Icons.rotate_right,
               selected: editor?.mode == GizmoMode.rotate,
               onPressed: editor == null
                   ? null
                   : () => editor.mode = GizmoMode.rotate,
             ),
-            const SizedBox(width: 4),
-            _toolButton(
+            _button(
               key: const ValueKey('view-tool-scale'),
-              label: 'Scale (R)',
-              tooltip: 'Scale tool (R)',
+              tooltip: 'Scale (R)',
+              icon: Icons.open_in_full,
               selected: editor?.mode == GizmoMode.scale,
               onPressed: editor == null
                   ? null
                   : () => editor.mode = GizmoMode.scale,
+            ),
+            _button(
+              key: const ValueKey('view-frame'),
+              tooltip: 'Frame selection (F)',
+              icon: Icons.center_focus_strong,
+              onPressed: onFrame,
+            ),
+            _button(
+              key: const ValueKey('view-reset'),
+              tooltip: 'Reset view',
+              icon: Icons.restart_alt,
+              onPressed: controller.resetView,
+            ),
+            _button(
+              key: const ValueKey('view-inspector'),
+              tooltip: inspectorOpen ? 'Hide inspector' : 'Show inspector',
+              icon: Icons.account_tree_outlined,
+              selected: inspectorOpen,
+              onPressed: onToggleInspector,
+            ),
+            _button(
+              key: const ValueKey('view-run-test'),
+              tooltip: isTestRunning
+                  ? 'Stop test'
+                  : isTestStarting
+                  ? 'Preparing test'
+                  : 'Run test',
+              icon: isTestRunning
+                  ? Icons.stop
+                  : isTestStarting
+                  ? null
+                  : Icons.play_arrow,
+              selected: isTestRunning,
+              onPressed: isTestStarting
+                  ? null
+                  : canRunTest || isTestRunning
+                  ? onToggleTest
+                  : null,
+              child: isTestStarting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : null,
             ),
           ],
         ),
@@ -112,61 +128,24 @@ class ViewToolbar extends StatelessWidget {
     );
   }
 
-  Widget _barButton({
+  Widget _button({
     required Key key,
-    required String label,
     required String tooltip,
+    required IconData? icon,
     required VoidCallback? onPressed,
+    bool selected = false,
+    Widget? child,
   }) {
-    return Tooltip(
-      message: tooltip,
-      child: OutlinedButton(
-        key: key,
-        onPressed: onPressed,
-        style: OutlinedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          minimumSize: const Size(0, 32),
-          visualDensity: VisualDensity.compact,
-        ),
-        child: Text(label, style: const TextStyle(fontSize: 11)),
-      ),
-    );
-  }
-
-  Widget _toolButton({
-    required Key key,
-    required String label,
-    required String tooltip,
-    required bool selected,
-    required VoidCallback? onPressed,
-  }) {
-    final style = OutlinedButton.styleFrom(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      minimumSize: const Size(0, 32),
+    return IconButton(
+      key: key,
+      tooltip: tooltip,
+      isSelected: selected,
+      constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+      padding: EdgeInsets.zero,
       visualDensity: VisualDensity.compact,
-    );
-    return Tooltip(
-      message: tooltip,
-      child: selected
-          ? FilledButton(
-              key: key,
-              onPressed: onPressed,
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                minimumSize: const Size(0, 32),
-                visualDensity: VisualDensity.compact,
-              ),
-              child: Text(label, style: const TextStyle(fontSize: 11)),
-            )
-          : OutlinedButton(
-              key: key,
-              onPressed: onPressed,
-              style: style,
-              child: Text(label, style: const TextStyle(fontSize: 11)),
-            ),
+      icon: child ?? Icon(icon),
+      selectedIcon: child ?? Icon(icon),
+      onPressed: onPressed,
     );
   }
 }

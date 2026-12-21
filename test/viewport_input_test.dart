@@ -1,6 +1,5 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Animation;
@@ -191,5 +190,51 @@ void main() {
     );
     await tester.pump();
     expect(controller.distance, lessThan(distanceBefore));
+  });
+
+  testWidgets('pinch out zooms in and pinch in zooms out', (tester) async {
+    await pumpHarness(tester);
+    final first = await tester.startGesture(
+      const Offset(200, 300),
+      pointer: 1,
+      kind: PointerDeviceKind.touch,
+    );
+    final second = await tester.startGesture(
+      const Offset(300, 300),
+      pointer: 2,
+      kind: PointerDeviceKind.touch,
+    );
+    await tester.pump();
+
+    await first.moveTo(const Offset(170, 300));
+    await second.moveTo(const Offset(330, 300));
+    await tester.pump();
+    final zoomedInDistance = controller.distance;
+    expect(zoomedInDistance, lessThan(5));
+
+    await first.up();
+    await second.up();
+    await tester.pump();
+
+    final third = await tester.startGesture(
+      const Offset(200, 300),
+      pointer: 3,
+      kind: PointerDeviceKind.touch,
+    );
+    final fourth = await tester.startGesture(
+      const Offset(300, 300),
+      pointer: 4,
+      kind: PointerDeviceKind.touch,
+    );
+    await tester.pump();
+
+    await third.moveTo(const Offset(230, 300));
+    await fourth.moveTo(const Offset(270, 300));
+    await tester.pump();
+    expect(controller.distance, greaterThan(zoomedInDistance));
+
+    await third.up();
+    await fourth.up();
+    await tester.pump();
   });
 }

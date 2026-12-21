@@ -6,6 +6,17 @@ import '../controllers/scene_selection.dart';
 import '../viewport/hierarchy.dart';
 import '../viewport/scene_outline.dart';
 
+enum OutlinerCreateAction {
+  empty,
+  openModel,
+  cube,
+  sphere,
+  cylinder,
+  plane,
+  pointLight,
+  camera,
+}
+
 /// Scene hierarchy: imported nodes plus the camera and ground.
 class OutlinerPanel extends StatefulWidget {
   const OutlinerPanel({
@@ -18,10 +29,13 @@ class OutlinerPanel extends StatefulWidget {
     this.lightVisible = true,
     this.onLightVisible,
     this.onAddGroup,
+    this.onCreate,
+    this.openingModel = false,
     this.onDelete,
     this.onRename,
     this.onDeleteNode,
     this.onReparent,
+    this.embedded = false,
   });
 
   final SceneSelectionController selection;
@@ -32,10 +46,13 @@ class OutlinerPanel extends StatefulWidget {
   final bool lightVisible;
   final ValueChanged<bool>? onLightVisible;
   final VoidCallback? onAddGroup;
+  final ValueChanged<OutlinerCreateAction>? onCreate;
+  final bool openingModel;
   final VoidCallback? onDelete;
   final ValueChanged<Node>? onRename;
   final ValueChanged<Node>? onDeleteNode;
   final void Function(Node node, Node? parent)? onReparent;
+  final bool embedded;
 
   @override
   State<OutlinerPanel> createState() => _OutlinerPanelState();
@@ -55,122 +72,193 @@ class _OutlinerPanelState extends State<OutlinerPanel> {
       groups: widget.groups,
       models: widget.models,
     );
-    return Card(
-      elevation: 6,
-      child: SizedBox(
-        width: 312,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 4, 4, 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text('Outliner', style: theme.textTheme.titleSmall),
-                  ),
-                  IconButton(
-                    key: const ValueKey('outliner-add-group'),
-                    tooltip: 'Add group',
-                    visualDensity: VisualDensity.compact,
+    final contents = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 4, 4, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text('Hierarchy', style: theme.textTheme.titleSmall),
+              ),
+              MenuAnchor(
+                menuChildren: [
+                  MenuItemButton(
+                    key: const ValueKey('create-empty'),
+                    leadingIcon: const Icon(Icons.create_new_folder_outlined),
                     onPressed: widget.onAddGroup,
-                    icon: const Icon(
-                      Icons.create_new_folder_outlined,
-                      size: 18,
-                    ),
+                    child: const Text('Create Empty'),
                   ),
-                  IconButton(
-                    key: const ValueKey('outliner-delete'),
-                    tooltip: 'Delete selected',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: widget.onDelete,
-                    icon: const Icon(Icons.delete_outline, size: 18),
+                  MenuItemButton(
+                    key: const ValueKey('open-model'),
+                    leadingIcon: widget.openingModel
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.folder_open),
+                    onPressed: widget.openingModel
+                        ? null
+                        : _createCallback(OutlinerCreateAction.openModel),
+                    child: const Text('Open Model...'),
+                  ),
+                  SubmenuButton(
+                    key: const ValueKey('create-3d-menu'),
+                    leadingIcon: const Icon(Icons.view_in_ar),
+                    menuChildren: [
+                      MenuItemButton(
+                        key: const ValueKey('create-cube'),
+                        onPressed: _createCallback(OutlinerCreateAction.cube),
+                        child: const Text('Cube'),
+                      ),
+                      MenuItemButton(
+                        key: const ValueKey('create-sphere'),
+                        onPressed: _createCallback(OutlinerCreateAction.sphere),
+                        child: const Text('Sphere'),
+                      ),
+                      MenuItemButton(
+                        key: const ValueKey('create-cylinder'),
+                        onPressed: _createCallback(
+                          OutlinerCreateAction.cylinder,
+                        ),
+                        child: const Text('Cylinder'),
+                      ),
+                      MenuItemButton(
+                        key: const ValueKey('create-plane'),
+                        onPressed: _createCallback(OutlinerCreateAction.plane),
+                        child: const Text('Plane'),
+                      ),
+                    ],
+                    child: const Text('3D Object'),
+                  ),
+                  SubmenuButton(
+                    key: const ValueKey('create-light-menu'),
+                    leadingIcon: const Icon(Icons.light_mode_outlined),
+                    menuChildren: [
+                      MenuItemButton(
+                        key: const ValueKey('create-point-light'),
+                        onPressed: _createCallback(
+                          OutlinerCreateAction.pointLight,
+                        ),
+                        child: const Text('Point Light'),
+                      ),
+                    ],
+                    child: const Text('Light'),
+                  ),
+                  MenuItemButton(
+                    key: const ValueKey('create-camera'),
+                    leadingIcon: const Icon(Icons.videocam_outlined),
+                    onPressed: _createCallback(OutlinerCreateAction.camera),
+                    child: const Text('Camera'),
                   ),
                 ],
+                builder: (context, controller, child) => IconButton(
+                  key: const ValueKey('outliner-create'),
+                  tooltip: 'Create or open',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => controller.isOpen
+                      ? controller.close()
+                      : controller.open(),
+                  icon: const Icon(Icons.add, size: 20),
+                ),
               ),
-            ),
-            DragTarget<Node>(
-              onWillAcceptWithDetails: (details) =>
-                  widget.onReparent != null &&
-                  !widget.isProtected(details.data) &&
-                  !details.data.isJoint,
-              onAcceptWithDetails: (details) {
-                widget.onReparent?.call(details.data, null);
-              },
-              builder: (context, candidate, _) {
-                final hot = candidate.isNotEmpty;
-                return Container(
-                  height: 22,
-                  alignment: Alignment.centerLeft,
-                  color: hot
-                      ? theme.colorScheme.primary.withValues(alpha: 0.28)
-                      : Colors.transparent,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text(
-                    'Drop here for world',
-                    style: theme.textTheme.labelSmall,
-                  ),
-                );
-              },
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: ListenableBuilder(
-                listenable: widget.selection,
-                builder: (context, _) {
-                  return ListView(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    children: [
-                      if (widget.onLightVisible != null)
-                        _LightRow(
-                          visible: widget.lightVisible,
-                          onVisible: widget.onLightVisible!,
-                        ),
-                      for (final row in rows)
-                        _NodeRow(
-                          row: row,
-                          selected: widget.selection.isSelected(row.node),
-                          locked: widget.selection.isLocked(row.node),
-                          protected: widget.isProtected(row.node),
-                          joint: row.node.isJoint,
-                          onExpand: () => _toggleExpanded(row),
-                          onSelect: (extend) => widget.selection.select(
-                            row.node,
-                            additive: extend,
-                          ),
-                          onVisible: (visible) =>
-                              widget.selection.setVisible(row.node, visible),
-                          onLocked: (locked) =>
-                              widget.selection.setLocked(row.node, locked),
-                          onRename: widget.onRename == null
-                              ? null
-                              : () => widget.onRename!(row.node),
-                          onDelete: widget.onDeleteNode == null
-                              ? null
-                              : () => widget.onDeleteNode!(row.node),
-                          onAddGroup: widget.onAddGroup == null
-                              ? null
-                              : () {
-                                  widget.selection.select(row.node);
-                                  widget.onAddGroup!();
-                                },
-                          onReparent: widget.onReparent,
-                          canAccept: (dragged) => _canAccept(dragged, row.node),
-                          onDrop: (dragged) {
-                            _expanded.add(row.node);
-                            _collapsed.remove(row.node);
-                            widget.onReparent?.call(dragged, row.node);
-                          },
-                        ),
-                    ],
-                  );
-                },
+              IconButton(
+                key: const ValueKey('outliner-delete'),
+                tooltip: 'Delete selected',
+                visualDensity: VisualDensity.compact,
+                onPressed: widget.onDelete,
+                icon: const Icon(Icons.delete_outline, size: 18),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
+        DragTarget<Node>(
+          onWillAcceptWithDetails: (details) =>
+              widget.onReparent != null &&
+              !widget.isProtected(details.data) &&
+              !details.data.isJoint,
+          onAcceptWithDetails: (details) {
+            widget.onReparent?.call(details.data, null);
+          },
+          builder: (context, candidate, _) {
+            final hot = candidate.isNotEmpty;
+            return Container(
+              height: 22,
+              alignment: Alignment.centerLeft,
+              color: hot
+                  ? theme.colorScheme.primary.withValues(alpha: 0.28)
+                  : Colors.transparent,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Text(
+                'Drop here for world',
+                style: theme.textTheme.labelSmall,
+              ),
+            );
+          },
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: ListenableBuilder(
+            listenable: widget.selection,
+            builder: (context, _) {
+              return ListView(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                children: [
+                  if (widget.onLightVisible != null)
+                    _LightRow(
+                      visible: widget.lightVisible,
+                      onVisible: widget.onLightVisible!,
+                    ),
+                  for (final row in rows)
+                    _NodeRow(
+                      row: row,
+                      selected: widget.selection.isSelected(row.node),
+                      locked: widget.selection.isLocked(row.node),
+                      protected: widget.isProtected(row.node),
+                      joint: row.node.isJoint,
+                      onExpand: () => _toggleExpanded(row),
+                      onSelect: (extend) =>
+                          widget.selection.select(row.node, additive: extend),
+                      onVisible: (visible) =>
+                          widget.selection.setVisible(row.node, visible),
+                      onLocked: (locked) =>
+                          widget.selection.setLocked(row.node, locked),
+                      onRename: widget.onRename == null
+                          ? null
+                          : () => widget.onRename!(row.node),
+                      onDelete: widget.onDeleteNode == null
+                          ? null
+                          : () => widget.onDeleteNode!(row.node),
+                      onAddGroup: widget.onAddGroup == null
+                          ? null
+                          : () {
+                              widget.selection.select(row.node);
+                              widget.onAddGroup!();
+                            },
+                      onReparent: widget.onReparent,
+                      canAccept: (dragged) => _canAccept(dragged, row.node),
+                      onDrop: (dragged) {
+                        _expanded.add(row.node);
+                        _collapsed.remove(row.node);
+                        widget.onReparent?.call(dragged, row.node);
+                      },
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
     );
+    if (widget.embedded) return contents;
+    return Card(elevation: 6, child: SizedBox(width: 312, child: contents));
+  }
+
+  VoidCallback? _createCallback(OutlinerCreateAction action) {
+    final onCreate = widget.onCreate;
+    return onCreate == null ? null : () => onCreate(action);
   }
 
   bool _canAccept(Node dragged, Node target) {

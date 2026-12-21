@@ -27,12 +27,14 @@ String _textOf(WidgetTester tester, String key) =>
     tester.widget<Text>(find.byKey(ValueKey(key))).data!;
 
 void main() {
-  testWidgets('AnimationBar slider changes controller speed', (tester) async {
+  testWidgets('AnimationExplorer slider changes controller speed', (
+    tester,
+  ) async {
     final controller = AnimationPlaybackController();
     addTearDown(controller.dispose);
     await tester.pumpWidget(
       _wrap(
-        AnimationBar(
+        AnimationExplorer(
           controller: controller,
           animationNames: _names,
           selectedAnimation: 'Idle',
@@ -48,15 +50,17 @@ void main() {
     slider.onChanged!(2.5);
     await tester.pump();
     expect(controller.speed, closeTo(2.5, 1e-9));
-    expect(_textOf(tester, 'animation-speed-label'), '2.50×');
+    expect(_textOf(tester, 'animation-speed-label'), '2.5×');
   });
 
-  testWidgets('AnimationBar pause toggle and speed reset', (tester) async {
+  testWidgets('AnimationExplorer playback and speed controls work', (
+    tester,
+  ) async {
     final controller = AnimationPlaybackController();
     addTearDown(controller.dispose);
     await tester.pumpWidget(
       _wrap(
-        AnimationBar(
+        AnimationExplorer(
           controller: controller,
           animationNames: _names,
           selectedAnimation: 'Idle',
@@ -73,6 +77,10 @@ void main() {
     await tester.pump();
     expect(controller.paused, isFalse);
 
+    await tester.tap(find.byKey(const ValueKey('animation-stop')));
+    await tester.pump();
+    expect(controller.paused, isTrue);
+
     controller.setSpeed(3.0);
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('animation-speed-reset')));
@@ -80,13 +88,13 @@ void main() {
     expect(controller.speed, AnimationPlaybackController.defaultSpeed);
   });
 
-  testWidgets('AnimationBar picker calls back', (tester) async {
+  testWidgets('AnimationExplorer selects an animation', (tester) async {
     String? selected;
     final controller = AnimationPlaybackController();
     addTearDown(controller.dispose);
     await tester.pumpWidget(
       _wrap(
-        AnimationBar(
+        AnimationExplorer(
           controller: controller,
           animationNames: _names,
           selectedAnimation: 'Idle',
@@ -94,10 +102,8 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.byKey(const ValueKey('animation-picker')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Run').last);
-    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('animation-item-Run')));
+    await tester.pump();
     expect(selected, 'Run');
   });
 
@@ -291,6 +297,9 @@ void main() {
 
     await tester.drag(find.byType(ListView).last, const Offset(0, 500));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('component-delete-0')),
+    );
     await tester.tap(find.byKey(const ValueKey('component-delete-0')));
     await tester.pumpAndSettle();
     expect(node.getComponents<CharacterControllerComponent>(), isEmpty);
@@ -300,7 +309,7 @@ void main() {
   testWidgets('Rigid Body can be added and configured on a selected node', (
     tester,
   ) async {
-    final node = Node(name: 'Box');
+    final node = _NodeWithMesh(name: 'Box');
     final model = NodeManagingModel(node);
     addTearDown(model.dispose);
     await tester.pumpWidget(
@@ -341,6 +350,42 @@ void main() {
     await tester.pumpAndSettle();
     expect(rigidBody.halfExtents.x, 2);
 
+    await tester.tap(find.byKey(const ValueKey('rigid-body-collider-shape')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sphere').last);
+    await tester.pumpAndSettle();
+    expect(rigidBody.colliderShape, RigidBodyColliderShape.sphere);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('rigid-body-radius')),
+      '0.8',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(rigidBody.radius, 0.8);
+
+    await tester.tap(find.byKey(const ValueKey('rigid-body-collider-shape')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Custom mesh').last);
+    await tester.pumpAndSettle();
+    expect(rigidBody.colliderShape, RigidBodyColliderShape.customMesh);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('rigid-body-mesh-scale-1')),
+      '1.5',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(rigidBody.meshScale.y, 1.5);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('rigid-body-center-0')),
+      '-1.25',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(rigidBody.colliderCenter.x, -1.25);
+
     final preview = tester.widget<Checkbox>(
       find.byKey(const ValueKey('rigid-body-preview-collider')),
     );
@@ -362,6 +407,11 @@ void main() {
     await tester.pump();
     expect(rigidBody.enabled, isFalse);
 
+    await tester.drag(find.byType(ListView).last, const Offset(0, 500));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('component-delete-0')),
+    );
     await tester.tap(find.byKey(const ValueKey('component-delete-0')));
     await tester.pumpAndSettle();
     expect(node.getComponent<RigidBodyComponent>(), isNull);
@@ -401,9 +451,45 @@ void main() {
     expect(deleted, same(model));
   });
 
+  testWidgets('Outliner create menu opens models and adds 3D objects', (
+    tester,
+  ) async {
+    final selection = SceneSelectionController();
+    addTearDown(selection.dispose);
+    final created = <OutlinerCreateAction>[];
+    await tester.pumpWidget(
+      _wrap(
+        OutlinerPanel(
+          selection: selection,
+          roots: const [],
+          groups: const {},
+          models: const {},
+          isProtected: (_) => false,
+          onCreate: created.add,
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('outliner-create')));
+    await tester.pumpAndSettle();
+    expect(find.text('Open Model...'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('create-3d-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('create-cube')));
+    await tester.pumpAndSettle();
+    expect(created, [OutlinerCreateAction.cube]);
+  });
+
   testWidgets('TransformPanel is disabled without an editor', (tester) async {
     await tester.pumpWidget(_wrap(const TransformPanel(controller: null)));
     expect(find.byKey(const ValueKey('transform-disabled')), findsOneWidget);
     expect(find.byKey(const ValueKey('transform-reset')), findsNothing);
   });
+}
+
+final class _NodeWithMesh extends Node {
+  _NodeWithMesh({required super.name});
+
+  @override
+  Iterable<Node> get meshNodes => [this];
 }

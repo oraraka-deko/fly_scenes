@@ -74,6 +74,13 @@ class AnimationPlaybackController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Stops the active clip at its first frame and leaves it paused.
+  void stop() {
+    _paused = true;
+    _clip?.stop();
+    notifyListeners();
+  }
+
   /// Whether the next attached clip should loop. Defaults to true.
   bool get loop => _loop;
 }

@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -19,7 +17,8 @@ import 'gizmo_overlay.dart';
 ///
 /// Input mapping (Unity Scene-view style):
 /// * LMB on a gizmo handle: drag the handle.
-/// * Alt+LMB drag / plain LMB drag / one-finger touch drag: orbit.
+/// * Alt+LMB drag / plain LMB drag / one-finger touch drag: orbit (or free-look
+///   when [touchLookEnabled] is true).
 /// * MMB drag: pan. Alt+MMB drag (vertical): zoom.
 /// * RMB hold + drag: free look (eye fixed, pivot re-anchored).
 /// * RMB hold + W/A/S/D/Q/E: fly; Shift boosts.
@@ -38,6 +37,10 @@ class ViewportInput extends StatefulWidget {
     required this.onFrame,
     required this.child,
     this.onSelect,
+    this.touchLookEnabled = false,
+    this.touchTapSlop = 10.0,
+    this.touchOrbitScale = 1.0,
+    this.touchPanScale = 1.0,
   });
 
   final ViewportCameraController controller;
@@ -48,9 +51,23 @@ class ViewportInput extends StatefulWidget {
   final VoidCallback onFrame;
   final Widget child;
 
-  /// Called when a primary click does not drag. [extend] is set for Shift,
-  /// Control, or Meta, and adds to the selection instead of replacing it.
+  /// Called when a primary click or touch tap does not drag. [extend] is set
+  /// for Shift, Control, or Meta, and adds to the selection instead of
+  /// replacing it.
   final void Function(Offset local, {required bool extend})? onSelect;
+
+  /// When true on Android/touch, single-finger drag uses free-look
+  /// (`beginLook`/`look`/`endLook`) instead of orbiting around the pivot.
+  final bool touchLookEnabled;
+
+  /// Maximum pointer travel in logical pixels before a touch counts as a drag.
+  final double touchTapSlop;
+
+  /// Multiplier applied to touch orbit deltas.
+  final double touchOrbitScale;
+
+  /// Multiplier applied to two-finger touch pan deltas.
+  final double touchPanScale;
 
   @override
   State<ViewportInput> createState() => _ViewportInputState();
@@ -58,6 +75,8 @@ class ViewportInput extends StatefulWidget {
 
 class _ViewportInputState extends State<ViewportInput>
     with WidgetsBindingObserver {
+  static const double _mouseDragSlop = 4.0;
+
   final FocusNode _focusNode = FocusNode(debugLabel: 'ViewportInput');
 
   GizmoHandle? _hover;
@@ -85,8 +104,12 @@ class _ViewportInputState extends State<ViewportInput>
 
   // Touch state.
   final Map<int, Offset> _touches = {};
+  final Set<int> _movedTouches = {};
   int? _touchOrbitPointer;
+  Offset? _touchOrbitOrigin;
   Offset? _lastTouchOrbitPos;
+  int? _touchLookPointer;
+  Offset? _lastTouchLookPos;
   Offset? _lastTwoFingerFocal;
   double? _lastTwoFingerDistance;
 
@@ -103,6 +126,10 @@ class _ViewportInputState extends State<ViewportInput>
       _endGizmoDrag();
       _hover = null;
       _active = null;
+    }
+    if (oldWidget.touchLookEnabled != widget.touchLookEnabled &&
+        !widget.touchLookEnabled) {
+      _endTouchLook();
     }
   }
 
@@ -159,7 +186,7 @@ class _ViewportInputState extends State<ViewportInput>
     _focusNode.requestFocus();
     final local = event.localPosition;
     if (event.kind == PointerDeviceKind.touch) {
-      _onTouchDown(event, local);
+      _onTouchDown(event.pointer, local);
       return;
     }
     if (_hasMouseSession) return;
@@ -247,7 +274,7 @@ class _ViewportInputState extends State<ViewportInput>
     }
     if (pointer == _orbitPointer) {
       final origin = _orbitOrigin ?? local;
-      if (!_orbitMoved && (local - origin).distance < 4) return;
+      if (!_orbitMoved && (local - origin).distance < _mouseDragSlop) return;
       _orbitMoved = true;
       final last = _lastOrbitPointer ?? local;
       _orbitByPixels(local - last);
@@ -271,8 +298,8 @@ class _ViewportInputState extends State<ViewportInput>
     }
   }
 
-  void _orbitByPixels(Offset delta) {
-    final sensitivity = widget.controller.orbitSensitivity;
+  void _orbitByPixels(Offset delta, {double scale = 1.0}) {
+    final sensitivity = widget.controller.orbitSensitivity * scale;
     widget.controller.orbitBy(-delta.dx * sensitivity, -delta.dy * sensitivity);
   }
 
@@ -326,25 +353,7 @@ class _ViewportInputState extends State<ViewportInput>
   void _onPointerCancel(PointerCancelEvent event) {
     final pointer = event.pointer;
     if (event.kind == PointerDeviceKind.touch) {
-      _touches.remove(pointer);
-      if (_gizmoPointer == pointer) {
-        _endGizmoDrag();
-      }
-      if (_touchOrbitPointer == pointer) {
-        _touchOrbitPointer = null;
-        _lastTouchOrbitPos = null;
-      }
-      if (_touches.length >= 2) {
-        _resetTwoFingerBaseline();
-      } else {
-        _lastTwoFingerFocal = null;
-        _lastTwoFingerDistance = null;
-        if (_touches.length == 1) {
-          final remaining = _touches.entries.first;
-          _touchOrbitPointer = remaining.key;
-          _lastTouchOrbitPos = remaining.value;
-        }
-      }
+      _removeTouch(pointer);
       return;
     }
     _endMousePointer(pointer, local: null);
@@ -367,7 +376,9 @@ class _ViewportInputState extends State<ViewportInput>
       final origin = _orbitOrigin;
       final moved =
           _orbitMoved ||
-          (local != null && origin != null && (local - origin).distance >= 4);
+          (local != null &&
+              origin != null &&
+              (local - origin).distance >= _mouseDragSlop);
       final extend = _orbitExtend;
       _orbitPointer = null;
       _orbitOrigin = null;
@@ -400,77 +411,150 @@ class _ViewportInputState extends State<ViewportInput>
   }
 
   // ---------------------------------------------------------------------------
-  // Touch fallback: 1 finger orbit, 2 fingers pan + pinch zoom
+  // Android / touch router: 1 finger orbit/look + tap select, 2 fingers pan + pinch
   // ---------------------------------------------------------------------------
 
-  void _onTouchDown(PointerDownEvent event, Offset local) {
+  void _onTouchDown(int pointer, Offset local) {
     if (_gizmoPointer != null) return;
-    _touches[event.pointer] = local;
+    _touches[pointer] = local;
+    _movedTouches.remove(pointer);
+
     if (_touches.length == 1) {
-      if (_tryStartGizmoDrag(event.pointer, local)) return;
-      _touchOrbitPointer = event.pointer;
-      _lastTouchOrbitPos = local;
+      if (_tryStartGizmoDrag(pointer, local)) return;
+      if (widget.touchLookEnabled) {
+        widget.controller.clearHeldKeys();
+        widget.controller.beginLook();
+        _touchLookPointer = pointer;
+        _lastTouchLookPos = local;
+      } else {
+        _touchOrbitPointer = pointer;
+        _touchOrbitOrigin = local;
+        _lastTouchOrbitPos = local;
+      }
     } else if (_touches.length == 2) {
+      _endTouchLook();
       _touchOrbitPointer = null;
+      _touchOrbitOrigin = null;
       _lastTouchOrbitPos = null;
       _resetTwoFingerBaseline();
     }
   }
 
   void _onTouchMove(int pointer, Offset local) {
-    if (!_touches.containsKey(pointer)) return;
+    final previous = _touches[pointer];
+    if (previous == null) return;
     _touches[pointer] = local;
+
     if (_gizmoPointer == pointer) {
       _applyGizmoDrag(local);
       return;
     }
+
     if (_touches.length >= 2) {
       final points = _touches.values.take(2).toList();
       final focal = (points[0] + points[1]) / 2;
       final distance = (points[0] - points[1]).distance;
       final lastFocal = _lastTwoFingerFocal;
       final lastDistance = _lastTwoFingerDistance;
+
       if (lastFocal != null) {
         widget.controller.panBy(
-          focal.dx - lastFocal.dx,
-          focal.dy - lastFocal.dy,
+          (focal.dx - lastFocal.dx) * widget.touchPanScale,
+          (focal.dy - lastFocal.dy) * widget.touchPanScale,
         );
       }
       if (lastDistance != null && lastDistance > 1e-3 && distance > 1e-3) {
         final scale = distance / lastDistance;
-        if (scale != 1.0) widget.controller.zoomBy(-math.log(scale) * 300);
+        if ((scale - 1.0).abs() > 1e-4) {
+          widget.controller.zoomByScale(scale);
+        }
       }
       _lastTwoFingerFocal = focal;
       _lastTwoFingerDistance = distance;
-    } else if (_touchOrbitPointer == pointer && _lastTouchOrbitPos != null) {
-      final delta = local - _lastTouchOrbitPos!;
-      _orbitByPixels(delta);
+      return;
+    }
+
+    if (pointer == _touchLookPointer) {
+      final last = _lastTouchLookPos ?? previous;
+      final delta = local - last;
+      if (delta.distance >= 0.5) _movedTouches.add(pointer);
+      widget.controller.look(delta.dx, delta.dy);
+      _lastTouchLookPos = local;
+      return;
+    }
+
+    if (pointer == _touchOrbitPointer) {
+      final origin = _touchOrbitOrigin ?? previous;
+      if (!_movedTouches.contains(pointer) &&
+          (local - origin).distance < widget.touchTapSlop) {
+        return;
+      }
+      _movedTouches.add(pointer);
+      final last = _lastTouchOrbitPos ?? previous;
+      _orbitByPixels(local - last, scale: widget.touchOrbitScale);
       _lastTouchOrbitPos = local;
     }
   }
 
   void _onTouchUp(int pointer, Offset local) {
+    final hadSingleTouch =
+        _touches.length == 1 && _touches.containsKey(pointer);
+    final wasMoved = _movedTouches.contains(pointer);
+    final wasOrbitCandidate = pointer == _touchOrbitPointer;
+    final wasLookCandidate = pointer == _touchLookPointer;
+
+    _removeTouch(pointer);
+
+    if (hadSingleTouch &&
+        !wasMoved &&
+        (wasOrbitCandidate || wasLookCandidate)) {
+      widget.onSelect?.call(local, extend: false);
+    }
+  }
+
+  void _removeTouch(int pointer) {
     _touches.remove(pointer);
+    _movedTouches.remove(pointer);
+
     if (_gizmoPointer == pointer) {
       _endGizmoDrag();
-      return;
+    }
+    if (_touchLookPointer == pointer) {
+      _endTouchLook();
     }
     if (_touchOrbitPointer == pointer) {
       _touchOrbitPointer = null;
+      _touchOrbitOrigin = null;
       _lastTouchOrbitPos = null;
     }
+
     if (_touches.length == 1) {
       final remaining = _touches.entries.first;
-      _touchOrbitPointer = remaining.key;
-      _lastTouchOrbitPos = remaining.value;
       _lastTwoFingerFocal = null;
       _lastTwoFingerDistance = null;
-    } else if (_touches.isEmpty) {
-      _lastTwoFingerFocal = null;
-      _lastTwoFingerDistance = null;
-    } else {
+      if (widget.touchLookEnabled) {
+        widget.controller.beginLook();
+        _touchLookPointer = remaining.key;
+        _lastTouchLookPos = remaining.value;
+      } else {
+        _touchOrbitPointer = remaining.key;
+        _touchOrbitOrigin = remaining.value;
+        _lastTouchOrbitPos = remaining.value;
+      }
+    } else if (_touches.length >= 2) {
       _resetTwoFingerBaseline();
+    } else {
+      _lastTwoFingerFocal = null;
+      _lastTwoFingerDistance = null;
     }
+  }
+
+  void _endTouchLook() {
+    if (_touchLookPointer == null) return;
+    widget.controller.endLook();
+    widget.controller.clearHeldKeys();
+    _touchLookPointer = null;
+    _lastTouchLookPos = null;
   }
 
   void _resetTwoFingerBaseline() {
@@ -510,8 +594,8 @@ class _ViewportInputState extends State<ViewportInput>
     final isDown = event is KeyDownEvent || event is KeyRepeatEvent;
     final isUp = event is KeyUpEvent;
 
-    if (_lookPointer != null) {
-      // RMB held: W/A/S/D/Q/E and Shift belong to fly mode.
+    if (_lookPointer != null || _touchLookPointer != null) {
+      // Look held: W/A/S/D/Q/E and Shift belong to fly mode.
       if (ViewportCameraController.isFlyKey(key)) {
         if (isDown) {
           widget.controller.setHeldKey(key, true);
@@ -565,8 +649,12 @@ class _ViewportInputState extends State<ViewportInput>
     _zoomDragPointer = null;
     _lastZoomDragY = null;
     _touches.clear();
+    _movedTouches.clear();
     _touchOrbitPointer = null;
+    _touchOrbitOrigin = null;
     _lastTouchOrbitPos = null;
+    _touchLookPointer = null;
+    _lastTouchLookPos = null;
     _lastTwoFingerFocal = null;
     _lastTwoFingerDistance = null;
     widget.controller.releaseAll();

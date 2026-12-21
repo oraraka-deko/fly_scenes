@@ -2,7 +2,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart'
-    show LogicalKeyboardKey, KeyEvent, KeyDownEvent, KeyRepeatEvent, KeyUpEvent;
+    show LogicalKeyboardKey, KeyEvent, KeyDownEvent, KeyRepeatEvent, KeyUpEvent, Offset;
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
@@ -303,6 +303,41 @@ class ViewportCameraController extends CameraController {
     _looking = false;
     _lookEye = null;
     _applyToNode();
+  }
+
+
+/// Touch-friendly orbit using logical drag deltas (positive dx orbits right,
+  /// positive dy tilts up/down consistently with pointer motion).
+  void touchOrbitBy(Offset delta, {double sensitivityScale = 1.0}) {
+    orbitBy(
+      -delta.dx * orbitSensitivity * sensitivityScale,
+      delta.dy * orbitSensitivity * sensitivityScale,
+    );
+  }
+
+  /// Touch-friendly view-plane pan from centroid movement in logical pixels.
+  void touchPanBy(Offset delta, {double sensitivityScale = 1.0}) {
+    panBy(delta.dx * sensitivityScale, delta.dy * sensitivityScale);
+  }
+
+  /// Applies a multiplicative pinch [scaleDelta] (e.g., `currentScale / prevScale`
+  /// > 1 zooms in, < 1 zooms out) without needing synthetic wheel pixels.
+  void zoomByScale(double scaleDelta) {
+    if (scaleDelta <= 0 || !scaleDelta.isFinite) return;
+    _distance = (_distance / scaleDelta)
+        .clamp(minDistance, maxDistance)
+        .toDouble();
+    final lookEye = _lookEye;
+    if (lookEye != null) _pivot = lookEye + forward * _distance;
+    _applyToNode();
+  }
+
+  /// Touch free-look delta helper when a dedicated "Look/Fly" mode is active.
+  void touchLookBy(Offset delta, {double sensitivityScale = 1.0}) {
+    look(
+      delta.dx * lookSensitivity * sensitivityScale,
+      delta.dy * lookSensitivity * sensitivityScale,
+    );
   }
 
   @override
